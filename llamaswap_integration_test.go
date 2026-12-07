@@ -124,7 +124,7 @@ func TestLlamaSwapCompatibility(t *testing.T) {
 	}
 
 	settings := &settingsStore{path: filepath.Join(work, "settings.json"), s: Settings{LlamaSwapPath: bin, ConfigPath: configPath, Listen: listen, RestoreLastModels: true}}
-	oplog = logstore.New(filepath.Join(work, "logs"))
+	useTestOplog(t, filepath.Join(work, "logs"))
 	sup := NewSupervisorService(settings)
 	lanesSvc := NewLanesService(sup, nil)
 	cfgSvc := NewConfigService(sup)
@@ -140,7 +140,7 @@ func TestLlamaSwapCompatibility(t *testing.T) {
 	historySvc.records = make(map[string]history.Activity)
 	historySvc.transitions = nil
 	historySvc.lastStates = make(map[string]string)
-	t.Cleanup(func() { _ = historySvc.ServiceShutdown(); _ = logSvc.ServiceShutdown(); _ = sup.Stop(); oplog.Close() })
+	t.Cleanup(func() { _ = historySvc.ServiceShutdown(); _ = logSvc.ServiceShutdown(); _ = sup.Stop() })
 	if err := sup.Start(); err != nil {
 		t.Fatalf("start: %v\\n%s", err, strings.Join(sup.Logs(40), "\\n"))
 	}
@@ -308,14 +308,14 @@ func runRealCPU(t *testing.T, work, server, gguf string) {
 	}
 	settings := &settingsStore{path: filepath.Join(work, "real-settings.json"), s: Settings{LlamaSwapPath: os.Getenv("PACKSTRING_LLAMASWAP_BIN"), ConfigPath: configPath, Listen: "127.0.0.1:18279"}}
 	sup := NewSupervisorService(settings)
-	oplog = logstore.New(filepath.Join(work, "real-logs"))
+	useTestOplog(t, filepath.Join(work, "real-logs"))
 	lanesSvc, perfSvc := NewLanesService(sup, nil), NewPerfService(sup)
 	logSvc := NewLogService(oplog, sup)
 	logSvc.onModelLine = func(model, line string, at time.Time) {
 		lanesSvc.acceptLogLine(model, line, at)
 		perfSvc.acceptLogLine(model, line, at)
 	}
-	defer func() { _ = logSvc.ServiceShutdown(); _ = sup.Stop(); oplog.Close() }()
+	t.Cleanup(func() { _ = logSvc.ServiceShutdown(); _ = sup.Stop() })
 	if err := sup.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -511,4 +511,17 @@ func readLogText(t *testing.T, store *logstore.Store, model string) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// useTestOplog points the package-wide oplog at a fresh store for this test
+// and puts the old one back afterwards. Register it before the services that
+// write to it, so cleanups stop them first.
+func useTestOplog(t *testing.T, dir string) {
+	t.Helper()
+	old, store := oplog, logstore.New(dir)
+	oplog = store
+	t.Cleanup(func() {
+		oplog = old
+		store.Close()
+	})
 }
