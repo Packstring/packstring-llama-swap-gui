@@ -1,0 +1,65 @@
+# A hand-written config intentionally mixes Packstring-friendly entries with
+# upstream features that must remain in the raw YAML editor.
+healthCheckTimeout: 300
+startPort: 5800
+macros:
+  server: C:\\llama\\llama-server.exe
+  models: D:\\models
+  common: "-ngl 999 -c 32768"
+
+models:
+  chat-7900:
+    name: Chat on the 7900
+    cmd: >
+      ${server} --port ${PORT} --device Vulkan0 -m ${models}\\qwen3-32b-Q4_K_M.gguf
+      ${common} -fa auto -ctk q8_0 -ctv q8_0
+    env:
+      - HIP_VISIBLE_DEVICES=0
+    aliases: [chat, main]
+    filters:
+      setParamsByID:
+        chat:
+          temperature: 0.7
+    metadata:
+      owner: hand-written
+  coder-4070:
+    name: Coder on the 4070
+    cmd: ${server} --port 5801 --device Vulkan2 -m ${models}\\coder-Q5_K_M.gguf -ngl 999 -c 65536
+    ttl: 1800
+  split-70b:
+    cmd: |
+      ${server} --port ${PORT} --device Vulkan0,Vulkan2 -sm layer -ts 60,40
+      -m ${models}\\llama-70b-Q3_K_M.gguf -ngl 999 -mg 0
+  direct-4:
+    cmd: ${server} --port ${PORT} --device CUDA0 -m ${models}\\small.gguf -ngl 99 -c 8192
+  direct-5:
+    cmd: ${server} --port ${PORT} --device ROCm0 -m ${models}\\medium.gguf -ngl 99 -c 8192
+  direct-6:
+    cmd: ${server} --port ${PORT} --device Vulkan0 -m ${models}\\six.gguf -ngl 99
+  direct-7:
+    cmd: ${server} --port ${PORT} --device Vulkan2 -m ${models}\\seven.gguf -ngl 99
+  direct-8:
+    cmd: ${server} --port ${PORT} --device Vulkan0 -m ${models}\\eight.gguf -ngl 99
+  direct-9:
+    cmd: ${server} --port ${PORT} --device Vulkan2 -m ${models}\\nine.gguf -ngl 99
+  openai-upstream:
+    cmd: python -m vllm.entrypoints.openai.api_server --model ${models}\\remote
+  shell-wrapper:
+    cmd: powershell -File D:\\scripts\\start-llama.ps1 -Model ${models}\\wrapped.gguf
+  embedding:
+    cmd: ${server} --port ${PORT} --device CUDA0 -m ${models}\\embed.gguf --embedding
+
+groups:
+  amd-lane:
+    swap: true
+    exclusive: false
+    members: [chat-7900, split-70b]
+matrix:
+  - [chat-7900, coder-4070]
+peers:
+  desk:
+    proxy: http://desk.local:8080
+    models: [chat]
+hooks:
+  on_startup:
+    preload: [chat-7900]
