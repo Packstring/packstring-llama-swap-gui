@@ -15,7 +15,7 @@
     PlacePlan,
     PlaceRequest,
   } from '../bindings/github.com/packstring/packstring/models';
-  import type { ModelSummary } from '../bindings/github.com/packstring/packstring/internal/configstore/models';
+  import type { ImportModel, ModelSummary } from '../bindings/github.com/packstring/packstring/internal/configstore/models';
   import type { Preset } from '../bindings/github.com/packstring/packstring/internal/presets/models';
   import type { GPU } from '../bindings/github.com/packstring/packstring/internal/gpu/models';
   import type { Release } from '../bindings/github.com/packstring/packstring/internal/builds/models';
@@ -44,6 +44,7 @@
   let showBuilds = $state(false);
   let presets = $state<Preset[]>([]);
   let configured = $state<ModelSummary[]>([]);
+  let configReports = $state<ImportModel[]>([]);
   let buildPins = $state<Record<string, boolean>>({});
   let buildPinPaths = $state<Record<string, string>>({});
   let switchOptions = $state<Record<string, BackendView[]>>({});
@@ -122,6 +123,7 @@
   async function loadConfigured() {
     try {
       configured = (await ConfigService.Load()).models ?? [];
+      configReports = (await ModelsService.ConfigReports()) ?? [];
       const pins = await Promise.all(configured.map(async (m) => [m.id, await ModelsService.BuildPinned(m.id), await ModelsService.ModelBuildPin(m.id)] as const));
       buildPins = Object.fromEntries(pins.map(([id, pinned]) => [id, pinned]));
       buildPinPaths = Object.fromEntries(pins.map(([id, _pinned, pin]) => [id, pin?.buildPath || '']));
@@ -130,6 +132,18 @@
       // The model library remains useful when config.yaml is not ready yet.
     }
   }
+
+  async function adoptModel(id: string) {
+    try {
+      await ModelsService.AdoptModel(id);
+      configReports = (await ModelsService.ConfigReports()) ?? configReports;
+    } catch (e) {
+      error = errText(e);
+    }
+  }
+
+  const configReport = (id: string) => configReports.find((r) => r.id === id);
+  const openRawConfig = () => { window.location.hash = '#config'; };
   async function loadBenchResults(path = selectedPath) {
     if (!path) {
       benchResults = [];
@@ -1136,10 +1150,18 @@
           <span class="lbl">Configured models</span>
           {#each configured as model (model.id)}
             {@const pinPath = buildPinPaths[model.id] ?? ''}
+            {@const report = configReport(model.id)}
             <div class="row between wrap configured-row">
-              <span><strong>{model.id}</strong>{#if model.name} <span class="muted small">{model.name}</span>{/if}</span>
+              <span class="configured-name"><strong>{model.id}</strong>{#if model.name} <span class="muted small">{model.name}</span>{/if}{#if report?.fromConfig && !report.adopted}<span class="tag">From your config</span>{/if}</span>
               <div class="row wrap">
-                <button class="link" onclick={() => (tuningModelID = model.id)}>Tune settings</button>
+                {#if report && !report.adopted && !report.editable}
+                  <span class="muted small" title={report.rawOnlyReason}>Read-only: {report.rawOnlyReason}</span>
+                  <button class="link" onclick={openRawConfig}>Show in raw editor</button>
+                {:else if report && !report.adopted}
+                  <button class="link" onclick={() => adoptModel(model.id)}>Adopt into forms</button>
+                {:else}
+                  <button class="link" onclick={() => (tuningModelID = model.id)}>Tune settings</button>
+                {/if}
                 <button class="link" onclick={() => saveAsPreset(model)}>Save as preset…</button>
                 <label class="small"><input type="checkbox" checked={buildPins[model.id] ?? false} onchange={(e) => setBuildPin(model.id, (e.currentTarget as HTMLInputElement).checked)} /> Keep this build</label>
                 <select class="small" aria-label="Build pin for {model.id}" value={pinPath} onchange={(e) => setExactBuildPin(model.id, e.currentTarget.value)}>
@@ -1148,6 +1170,9 @@
                   {#each switchOptions[model.id] ?? [] as b (b.path)}<option value={b.path}>{b.label}</option>{/each}
                 </select>
               </div>
+              {#if report?.warnings?.length}
+                <span class="muted small config-warning">Warnings: {report.warnings.join('; ')}</span>
+              {/if}
               {#if switchOptions[model.id]?.length}
                 <div class="row wrap switch-row small">
                   <span class="muted">Switch build:</span>
@@ -1780,6 +1805,8 @@
   .option-list code { border-radius: var(--r-sm); padding: 3px 6px; background: var(--code-bg); }
   .configured-presets { display: grid; gap: 5px; }
   .configured-row { border-top: 1px solid var(--border); padding-top: 5px; }
+  .configured-name { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+  .config-warning { flex-basis: 100%; color: var(--warn); }
   .switch-row { width: 100%; }
   .storage { margin-top: calc(-1 * var(--sp-1)); }
   .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); display: grid; place-items: center; z-index: 50; padding: var(--sp-4); }

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { Events } from '@wailsio/runtime';
   import { ConfigService } from '../bindings/github.com/packstring/packstring';
-  import type { ConfigView } from '../bindings/github.com/packstring/packstring/models';
+  import type { ConfigImport, ConfigView } from '../bindings/github.com/packstring/packstring/models';
   import type { Problem, ModelSummary, Version } from '../bindings/github.com/packstring/packstring/internal/configstore/models';
   import { ConfigChanged } from '../bindings/events';
   import { guardSave } from './saveGuardState.svelte';
@@ -24,6 +24,8 @@
   let busy = $state(false);
   let externalChange = $state(false); // file changed on disk while we have unsaved edits
   let schemaVersion = $state('');
+  let importResult = $state<ConfigImport | null>(null);
+  let importBusy = $state(false);
 
   let validateTimer: ReturnType<typeof setTimeout> | undefined;
   let validateSequence = 0;
@@ -87,6 +89,44 @@
       error = String(e);
     } finally {
       busy = false;
+    }
+  }
+
+  async function importConfig() {
+    importBusy = true;
+    error = '';
+    try {
+      const result = await ConfigService.ImportConfig();
+      if (!result) return;
+      importResult = result;
+      if (result.problems?.length) status = `${result.problems.length} problem(s) in the selected file`;
+    } catch (e) {
+      error = String(e);
+    } finally {
+      importBusy = false;
+    }
+  }
+
+  async function saveImport() {
+    const result = importResult;
+    if (!result || result.problems?.some((p) => p.source === 'yaml')) return;
+    if (!(await showDiff(result.preview.current, result.preview.text, 'Review imported config', 'save'))) return;
+    if (!(await guardSave('Importing the config'))) return;
+    importBusy = true;
+    error = '';
+    try {
+      const saved = await ConfigService.Save(result.preview.text, result.preview.baseHash, false);
+      if (saved.saved) {
+        apply(saved.view);
+        status = 'Imported: the selected file was copied into Packstring config.yaml';
+        importResult = null;
+      } else {
+        error = saved.conflict ? 'Not imported: config.yaml changed on disk' : (saved.problems?.[0]?.message || 'The imported config was not saved');
+      }
+    } catch (e) {
+      error = String(e);
+    } finally {
+      importBusy = false;
     }
   }
 
@@ -331,7 +371,8 @@
     <p>llama-swap's <code>config.yaml</code>, checked as you type. <span class="path" title={path}><code>{path}</code></span></p>
   </div>
   <div class="actions">
-    <button disabled={busy} onclick={check}>Check with llama-swap</button>
+    <button disabled={busy || importBusy} onclick={importConfig}>Import config…</button>
+    <button disabled={busy || importBusy} onclick={check}>Check with llama-swap</button>
     <button disabled={busy} onclick={openHistory}>History</button>
     <button disabled={busy || !dirty} onclick={() => setText(savedText)}>Revert</button>
     <button class="primary" disabled={busy || !dirty || blocking} onclick={() => save()}>Save</button>
@@ -388,6 +429,35 @@
     </aside>
   </div>
 </section>
+
+{#if importResult}
+  {@const summary = importResult.summary}
+  <div class="backdrop" role="presentation">
+    <div class="dialog import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title">
+      <h2 id="import-title">Import a hand-written config</h2>
+      <p class="muted small">Read from <code>{importResult.sourcePath}</code>. The original file stays untouched.</p>
+      <p>Found {summary.models?.length ?? 0} models: {(summary.models ?? []).filter((m) => m.editable).length} understood fully and {(summary.models ?? []).filter((m) => !m.editable).length} kept raw-only.</p>
+      <p class="muted small">Macros: {(summary.macros ?? []).join(', ') || 'none'} · Groups: {(summary.groups ?? []).join(', ') || 'none'} · Matrix: {(summary.matrix ?? []).join(', ') || 'none'}</p>
+      <p class="muted small">Peers: {(summary.peers ?? []).join(', ') || 'none'} · Hooks: {(summary.hooks ?? []).join(', ') || 'none'}</p>
+      {#if importResult.problems?.length}
+        <div class="banner"><strong>{importResult.problems.length} validation problem(s)</strong>. Fix them in the raw editor before saving.</div>
+      {/if}
+      <ul class="import-models">
+        {#each summary.models ?? [] as item (item.id)}
+          <li>
+            <strong>{item.id}</strong>
+            <span class:good={item.editable} class="badge">{item.editable ? 'Forms available' : 'Raw editor only'}</span>
+            {#if item.rawOnlyReason}<span class="muted small">{item.rawOnlyReason}</span>{/if}
+          </li>
+        {/each}
+      </ul>
+      <div class="buttons">
+        <button onclick={() => (importResult = null)}>Cancel</button>
+        <button class="primary" disabled={importBusy || importResult.problems?.some((p) => p.source === 'yaml')} onclick={saveImport}>Review and copy config</button>
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if historyOpen}
   <div class="backdrop" role="presentation">
@@ -462,6 +532,11 @@
   .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); display: grid; place-items: center; z-index: 50; padding: var(--sp-4); }
   .dialog { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-4) var(--sp-5); width: min(760px, 100%); display: grid; gap: var(--sp-3); box-shadow: var(--shadow-lg); }
   .dialog h2 { margin: 0; }
+  .import-dialog { max-height: min(700px, 90vh); overflow: auto; }
+  .import-dialog p { overflow-wrap: anywhere; }
+  .import-models { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+  .import-models li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 6px; }
+  .badge.good { color: var(--ok); border-color: var(--ok); }
   .history-dialog { max-height: min(700px, 90vh); display: flex; flex-direction: column; }
   .history-list { overflow: auto; display: grid; gap: 6px; min-height: 0; flex: 1; }
   .history-row { display: flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px; }

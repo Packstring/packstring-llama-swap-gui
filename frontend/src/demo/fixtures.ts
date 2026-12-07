@@ -33,7 +33,7 @@ export const samples = (): G.Sample[] => [
 ];
 
 const cmd = (model: string, dev: string, ctx: number, extra: Partial<L.Cmd> = {}): L.Cmd => ({
-  binary: 'C:\\Packstring\\builds\\b6123-vulkan\\llama-server.exe', args: [], model: `${MODELS}\\${model}`, devices: [dev], splitMode: '', tensorSplit: '', mainGPU: 0, overrideTensor: [],
+  binary: 'C:\\Packstring\\builds\\b6123-vulkan\\llama-server.exe', args: [], model: `${MODELS}\\${model}`, port: '${PORT}', devices: [dev], splitMode: '', tensorSplit: '', mainGPU: 0, overrideTensor: [],
   ctx, batch: 2048, ubatch: 512, kv: 'q8_0', kvV: 'q8_0', flashAttn: 'on', gpuLayers: 999, cpuMoe: 0, threads: 0, cacheRam: 0, parallel: 2,
   temp: 0.7, topP: 0.8, repeatPenalty: 1, mmproj: '', chatTemplate: '', chatTemplateFile: '', jinja: false, llamaServer: true, ...extra,
 });
@@ -222,6 +222,21 @@ export const configView = (): M.ConfigView => ({
     { id: 'gemma-3-12b', name: 'Gemma 3 12B', description: '', cmd: '', env: null, ttl: 0, aliases: null, unlisted: false, capacities: null, macros: null, line: 9 },
   ],
 });
+
+export const configImport = (): M.ConfigImport => ({
+  sourcePath: 'D:\\Backups\\llama-swap\\config.yaml',
+  summary: {
+    models: [
+      { id: 'qwen3-30b-a3b', name: 'Qwen3 30B A3B', line: 8, cmd: '', expandedCmd: '', modelPath: `${MODELS}\\Qwen3-30B-A3B-Q4_K_M.gguf`, devices: ['Vulkan0'], port: '${PORT}', editable: true, rawOnlyReason: '', warnings: ['Model file check is estimated from the configured path.'], missingModel: false, deviceMismatch: false, adopted: false, fromConfig: true, gpus: [0], gpuNames: ['AMD Radeon RX 7900 XTX'], unknownFlags: [] },
+      { id: 'legacy-shell', name: 'Legacy shell wrapper', line: 23, cmd: '', expandedCmd: '', modelPath: '', devices: [], port: '', editable: false, rawOnlyReason: 'the command is not a direct llama-server command (it may be a shell wrapper or another upstream)', warnings: [], missingModel: false, deviceMismatch: false, adopted: false, fromConfig: true, gpus: [], gpuNames: [], unknownFlags: [] },
+    ],
+    macros: ['vulkan', 'models'], groups: ['amd-lane'], matrix: [], peers: ['desk'], hooks: ['afterLoad'],
+  },
+  problems: [],
+  preview: { current: configText, text: `${configText}\n# imported from a hand-written file\n`, baseHash: 'demo', id: '', notes: ['The selected file stays untouched.'], warnings: [] },
+});
+
+export const configReports = (): import('../../bindings/github.com/packstring/packstring/internal/configstore/models').ImportModel[] => configImport().summary.models ?? [];
 
 const GB = 1e9;
 const quant = (label: string, gb: number, parts = 1): HF.Quant => ({

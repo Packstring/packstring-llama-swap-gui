@@ -29,8 +29,11 @@ func TestExpand(t *testing.T) {
 
 func TestParse(t *testing.T) {
 	c := Parse(`C:\b\llama-server.exe --model=D:\m.gguf -dev Vulkan0,Vulkan2 -sm layer -ts 60,40 -c 8192 -b 2048 -ub 512 -ngl 99 -ncmoe 3 -t 16 -np 2 --temp 0.7 --top-p=0.9 --repeat-penalty 1.1 --cache-type-v q8_0`)
-	if !c.LlamaServer || c.Model != `D:\m.gguf` || !reflect.DeepEqual(c.Devices, []string{"Vulkan0", "Vulkan2"}) || c.SplitMode != "layer" || c.TensorSplit != "60,40" {
+	if !c.LlamaServer || c.Model != `D:\m.gguf` || c.Port != "" || !reflect.DeepEqual(c.Devices, []string{"Vulkan0", "Vulkan2"}) || c.SplitMode != "layer" || c.TensorSplit != "60,40" {
 		t.Errorf("Parse = %+v", c)
+	}
+	if got := Parse(`llama-server --port 5804 --model D:\m.gguf`).Port; got != "5804" {
+		t.Errorf("Parse port = %q, want 5804", got)
 	}
 	if c.KVV != "q8_0" {
 		t.Errorf("Parse cache value type = %q", c.KVV)

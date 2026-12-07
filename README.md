@@ -30,6 +30,7 @@ Packstring does not replace llama-swap. It is not a chat app. Use a client such 
 - Works with newer llama-swap features when they're available: shows llama-swap peers in the model catalogue, suggests `fit` and `spillover` selectors through the config preview, and shows llama-swap's own GPU readings. Each feature says which llama-swap version it needs.
 - Runs llama-swap in the desktop app or as the optional `PackstringLlamaSwap` Windows service.
 - Keeps logs and request history, diagnoses model failures, and previews config changes before saving.
+- Imports an existing hand-written `config.yaml` through the same preview and diff, preserves raw llama-swap features, and lets you adopt only the llama-server models Packstring can parse safely.
 - Exposes only OpenAI-compatible inference routes through its optional keyed LAN gateway. It never exposes llama-swap's management API.
 - Tracks body-free daily requests and reported tokens per LAN key and model, with optional daily-token, per-minute-request, and concurrent-request limits.
 - Pairs with Linux hosts running `packstring-agent`: see their GPUs and models, browse one model catalogue across hosts, and load, unload or swap models remotely.
