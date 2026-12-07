@@ -2,8 +2,8 @@
   import GpuTelemetry from './GpuTelemetry.svelte';
   import VendorTag from './VendorTag.svelte';
   import { onMount } from 'svelte';
-  import { GPUService, PerfService, PowerService } from '../bindings/github.com/packstring/packstring';
-  import type { PerfModel, PerfView, PerfWindow } from '../bindings/github.com/packstring/packstring/models';
+  import { PerfService, PowerService } from '../bindings/github.com/packstring/packstring';
+  import type { PerfEnergy, PerfModel, PerfView, PerfWindow } from '../bindings/github.com/packstring/packstring/models';
   import type { GPU, Sample, TelemetryPoint } from '../bindings/github.com/packstring/packstring/internal/gpu/models';
   import { ProfileName } from '../bindings/github.com/packstring/packstring/internal/power/models';
   import SpeedChart from './SpeedChart.svelte';
@@ -11,7 +11,7 @@
 
   let view = $state<PerfView | null>(null);
   let gpus: GPU[] = $state([]);
-  let samples: Record<number, Sample> = $state({});
+  let samples: Sample[] = $state([]);
   let error = $state('');
   let firstLoad = $state(true);
   let refreshing = false; // skip a tick rather than pile up calls when the backend is slow
@@ -19,15 +19,17 @@
   let power = $state<any>(null);
   let powerBusy = $state(false);
   let powerError = $state('');
+  let trendWindow = $state<'one' | 'fifteen'>('fifteen');
 
   async function refresh() {
     if (refreshing) return;
     refreshing = true;
     try {
-      const [next, reading] = await Promise.all([PerfService.Get(), GPUService.Sample()]);
+      const next = await PerfService.Get();
       view = next;
       nowMs = next?.now ? Date.parse(String(next.now)) : Date.now();
-      samples = Object.fromEntries((reading ?? []).map((x) => [x.index, x]));
+      gpus = next?.gpus ?? [];
+      samples = next?.samples ?? [];
       error = next?.error || '';
     } catch (e) {
       error = String(e);
@@ -78,7 +80,6 @@
   }
 
   onMount(() => {
-    GPUService.List().then((list) => (gpus = list ?? [])).catch((e) => (error = String(e)));
     refresh();
     refreshPower();
     const timer = setInterval(refresh, 2000);
@@ -86,20 +87,40 @@
   });
 
   const percent = (g: GPU) => {
-    const sample = samples[g.index];
+    const sample = sampleFor(g);
     return sample && g.totalMiB ? Math.min(100, (sample.usedMiB / g.totalMiB) * 100) : 0;
   };
   const number = (value: number) => value > 0 ? value.toFixed(1) : '–';
+  // tok/W is (tok/s)/W, usually well under 1, so it needs more places.
+  const efficiency = (value: number) => value > 0 ? value.toFixed(3) : '–';
   const milliseconds = (value: number) => value > 0 ? `${value.toFixed(1)} ms` : '–';
   const requests = (window: PerfWindow) =>
     `${window.requests}${window.running ? ` (${window.running} running)` : ''} · ${window.requestsPerMinute.toFixed(1)}/min`;
 
-  const generationPoints = (model: PerfModel) => (model.series ?? []).map((p) => ({ at: String(p.at), value: p.generationTokensPerSecond }));
-  const promptPoints = (model: PerfModel) => (model.series ?? []).map((p) => ({ at: String(p.at), value: p.promptTokensPerSecond }));
+  const pointsInWindow = (model: PerfModel) => {
+    const cut = nowMs - (trendWindow === 'one' ? 60_000 : 15 * 60_000);
+    return (model.series ?? []).filter((p) => Date.parse(String(p.at)) >= cut);
+  };
+  const generationPoints = (model: PerfModel) => pointsInWindow(model).map((p) => ({ at: String(p.at), value: p.generationTokensPerSecond }));
+  const promptPoints = (model: PerfModel) => pointsInWindow(model).map((p) => ({ at: String(p.at), value: p.promptTokensPerSecond }));
   const telemetryPoints = (sample: Sample | undefined, field: keyof TelemetryPoint) =>
     (sample?.history ?? []).map((p) => ({ at: String(p.at), value: Number(p[field]) || 0 }));
   const current = (value: number, available = value > 0, suffix = '') => (available ? `${Math.round(value)}${suffix}` : '–');
   const gauge = (value: number) => Math.max(0, Math.min(100, value));
+  const sameName = (a: string, b: string) => a.toLowerCase().replaceAll('(tm)', '').replaceAll('(r)', '').replaceAll('amd ', '').replaceAll('nvidia ', '').replaceAll('intel ', '').replaceAll(' graphics', '').replaceAll(/\s+/g, ' ').trim() === b.toLowerCase().replaceAll('(tm)', '').replaceAll('(r)', '').replaceAll('amd ', '').replaceAll('nvidia ', '').replaceAll('intel ', '').replaceAll(' graphics', '').replaceAll(/\s+/g, ' ').trim();
+  const sampleFor = (gpu: GPU) => samples.find((sample) =>
+    (gpu.luid && sample.luid && gpu.luid.toLowerCase() === sample.luid.toLowerCase()) ||
+    (gpu.pciBus > 0 && sample.pciBus === gpu.pciBus) ||
+    (sample.name && sameName(gpu.name, sample.name)));
+  const powerDevice = (gpu: GPU) => power?.snapshot?.devices?.find((device: any) => {
+    const id = gpu.uuid || gpu.pci;
+    const other = device.identity?.uuid || device.identity?.pci;
+    return (id && other && id.toLowerCase() === other.toLowerCase()) || sameName(gpu.name, device.identity?.name ?? '');
+  });
+  const energyLabel = (e: PerfEnergy) => e.energySource === 'measured GPU energy counter' ? 'Measured GPU energy counter' : 'Integrated from measured GPU power samples';
+  const cost = (e: PerfEnergy) => e.currency ? `${e.currency}${(e.cost ?? 0).toFixed(4)}` : '';
+  const costPerMillion = (e: PerfEnergy) => `${e.currency ?? ''}${(e.costPerMillionGeneratedTokens ?? 0).toFixed(2)}`;
+  const viewEnergy = () => trendWindow === 'one' ? view?.oneMinuteEnergy : view?.energy;
 </script>
 
 <header class="page-head">
@@ -107,11 +128,23 @@
     <h1>Performance</h1>
     <p>Live speed of each loaded model, plus GPU usage and telemetry. Refreshes every 2 seconds.</p>
   </div>
-  <div class="actions"><span class="badge accent">15 minute window</span></div>
+  <div class="actions"><label class="window-picker">Trend window <select bind:value={trendWindow}><option value="one">Last minute</option><option value="fifteen">Last 15 minutes</option></select></label></div>
 </header>
 
 {#if error}<p class="err" role="alert">{error}</p>{/if}
 {#if powerError}<p class="err" role="alert">{powerError}</p>{/if}
+
+{#if viewEnergy()?.energyAvailable}
+  <section class="card energy-card">
+    <div class="card-head"><div><h2>GPU energy</h2><p>Measured GPU-only energy over the {trendWindow === 'one' ? 'last minute' : 'last 15 minutes'}. This excludes the CPU, display and the rest of the system.</p></div><span class="badge accent">{energyLabel(viewEnergy()!)}</span></div>
+    <div class="metrics energy-metrics">
+      <span><small>Energy used</small>{viewEnergy()!.energyKWh.toFixed(4)} kWh</span>
+      <span><small>Generated tokens</small>{viewEnergy()!.generatedTokens.toLocaleString()}</span>
+      <span><small>Average</small>{efficiency(viewEnergy()!.averageTokensPerWatt)} tok/W</span>
+      {#if viewEnergy()!.currency}<span><small>Electricity cost</small>{cost(viewEnergy()!)}</span>{/if}
+    </div>
+  </section>
+{/if}
 
 <section class="card power-card">
   <div class="card-head"><div><h2>Power profiles</h2><p>Optional NVIDIA caps for measured efficiency. Nothing changes until you apply it.</p></div><span class="badge accent">Advanced</span></div>
@@ -210,6 +243,7 @@
 
         <div class="windows">
           {#each [{ label: 'Last minute', value: model.oneMinute }, { label: 'Last 15 minutes', value: model.fifteenMinutes }] as period}
+            {@const energy = period.label === 'Last minute' ? model.oneMinuteEnergy : model.fifteenMinutesEnergy}
             <div class="window">
               <div class="row between"><strong>{period.label}</strong><span class="muted small">{requests(period.value)}</span></div>
               <div class="metrics">
@@ -218,6 +252,8 @@
                 <span><small>Generation average</small>{number(period.value.generationAverageTokensPerSecond)} tok/s</span>
                 <span><small>Generation p50 / p95</small>{number(period.value.generationP50TokensPerSecond)} / {number(period.value.generationP95TokensPerSecond)}</span>
                 <span><small>Prompt processing average</small>{milliseconds(period.value.promptProcessingAverageMs)}</span>
+                {#if energy.energyAvailable}<span><small>GPU-only energy</small>{energy.energyKWh.toFixed(4)} kWh · {efficiency(energy.averageTokensPerWatt)} tok/W</span>{/if}
+                {#if energy.energyAvailable && energy.currency}<span><small>Cost / 1M generated tokens</small>{costPerMillion(energy)}</span>{/if}
               </div>
             </div>
           {/each}
@@ -259,16 +295,17 @@
     <p class="muted">No GPUs found.</p>
   {:else}
     <div class="gpus">
-      {#each gpus as gpu (gpu.luid)}
-        {@const sample = samples[gpu.index]}
+      {#each gpus as gpu (gpu.uuid || gpu.pci || gpu.name)}
+        {@const sample = sampleFor(gpu)}
+        {@const device = powerDevice(gpu)}
         <div class="gpu">
           <div class="row between"><strong>{gpu.name}</strong><VendorTag vendor={gpu.vendor} integrated={gpu.integrated} /></div>
           <div class="bar" role="meter" aria-valuenow={percent(gpu)} aria-valuemin="0" aria-valuemax="100" aria-label="{gpu.name} VRAM used">
             <div class="fill" style="width:{percent(gpu)}%"></div>
           </div>
           <div class="muted small">{sample ? gib(sample.usedMiB) : '–'} / {gib(gpu.totalMiB)} GiB used · {sample ? gib(sample.freeMiB) : '–'} GiB free</div>
-          {#if sample && (sample.tempAvailable || sample.powerAvailable || sample.clocksAvailable || sample.utilAvailable)}
-            <GpuTelemetry {sample} name={gpu.name} vendor={gpu.vendor} />
+          {#if sample && (sample.tempAvailable || sample.powerAvailable || sample.clocksAvailable || sample.utilAvailable || sample.fanAvailable || sample.fanRPMAvailable)}
+            <GpuTelemetry {sample} name={gpu.name} vendor={gpu.vendor} powerLimitW={device?.currentW ?? 0} />
             <div class="telemetry-charts">
               <div class="chart"><div class="row between small"><span>Temperature</span><strong>{current(sample.tempC, sample.tempAvailable, '°C')}</strong></div><SpeedChart points={telemetryPoints(sample, 'tempC')} {nowMs} label="GPU temperature" unit="°C" windowMinutes={10} empty="no readings" /></div>
               <div class="chart"><div class="row between small"><span>Power</span><strong>{current(sample.powerW, sample.powerAvailable, ' W')}</strong></div><SpeedChart points={telemetryPoints(sample, 'powerW')} {nowMs} label="GPU power" unit="W" windowMinutes={10} empty="no readings" /></div>
@@ -316,6 +353,9 @@
   .gauges { display: grid; gap: var(--sp-2); }
   .gauge { display: grid; gap: var(--sp-1); font-variant-numeric: tabular-nums; }
   .power-card { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-4); }
+  .energy-card { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-4); }
+  .window-picker { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+  .window-picker select { min-width: 9rem; }
   .power-grid { display: grid; gap: var(--sp-2); }
   .power-row { display: flex; justify-content: space-between; gap: var(--sp-3); align-items: center; border-top: 1px solid var(--border); padding-top: var(--sp-2); }
   .power-actions { display: flex; align-items: center; gap: var(--sp-1); }

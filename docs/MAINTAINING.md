@@ -108,7 +108,7 @@ The top-level Go services expose the Wails API. The Svelte 5 + TypeScript UI is 
 | `supervisor`, `service`, `langateway` | Child-process mode, the optional Windows service, and the restricted LAN inference gateway. |
 | `logstore`, `diagnose`, `history`, `diagbundle` | Persistent logs, failure explanations, request history, and redacted diagnostics. |
 | `hf` | Hugging Face search, model metadata, README loading, and resumable downloads. |
-| `bench`, `perf`, `presets`, `loadstage` | llama-bench sweeps, live performance data, saved settings, and load progress. |
+| `bench`, `perf`, `energy`, `presets`, `loadstage` | llama-bench sweeps, live performance data, pure GPU-energy maths, saved settings, and load progress. |
 | `hostagent`, `hostapi`, `agentruntime`, `adminapi`, `admincontrol` | The Linux host agent, its API, and remote administration. |
 | `swapclient`, `procs`, `firewall`, `installer`, `secret` | llama-swap's API, process control, the firewall rule, self-update, and DPAPI secrets. |
 

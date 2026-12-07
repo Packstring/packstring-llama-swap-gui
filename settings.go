@@ -76,6 +76,9 @@ type Settings struct {
 	GPUPreferences          map[string]GPUPreference  `json:"gpuPreferences,omitempty"`
 	PowerApplyAutomatically bool                      `json:"powerApplyAutomatically"`
 	PowerProfiles           map[string]power.Profiles `json:"powerProfiles,omitempty"`
+	// Electricity cost is intentionally off until a currency symbol is set.
+	ElectricityPricePerKWh float64 `json:"electricityPricePerKWh,omitempty"`
+	ElectricityCurrency    string  `json:"electricityCurrency,omitempty"`
 
 	// Explore remembers the last search filters so returning to the tab is quick.
 	ExploreTask    string `json:"exploreTask"`

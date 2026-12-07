@@ -12,6 +12,12 @@ const fixtures: Record<string, (...args: any[]) => unknown> = {
   'LanesService.Busy': () => [{ id: 'qwen3-30b-a3b', name: 'Qwen3 30B A3B', requests: 1, unknown: false }],
   'LanesService.RunningIDs': () => ['qwen3-30b-a3b', 'gemma-3-12b'],
   'PerfService.Get': F.perf,
+  'PowerService.View': () => ({
+    available: true, note: '', profiles: {},
+    snapshot: { applyAutomatically: false, applied: [], devices: [
+      { identity: { name: 'NVIDIA GeForce RTX 4070 Ti SUPER', uuid: '', pci: '0000:0b:00.0' }, vendor: 'nvidia', currentW: 285, defaultW: 285, minW: 100, maxW: 320, energyAvailable: true, clocksAvailable: true },
+    ] },
+  }),
   'CatalogService.Get': F.catalog,
   'SupervisorService.Info': F.supervisor,
   'SupervisorService.Logs': () => F.logs().entries?.filter((e) => e.source !== 'model').map((e) => e.text) ?? [],
@@ -51,7 +57,7 @@ const fixtures: Record<string, (...args: any[]) => unknown> = {
   'LANService.FirewallInfo': () => ({ thirdParty: [], program: 'Packstring.exe' }),
   // Sharing stays off so no network addresses show in demo screenshots.
   'SupervisorService.GetSettings': () => ({
-    llamaSwapPath: '', configPath: '', listen: '', autoStart: true, restoreLastModels: true,
+    llamaSwapPath: '', configPath: '', listen: '', autoStart: true, restoreLastModels: true, electricityPricePerKWh: 0.22, electricityCurrency: '$',
     lanShare: false, lanAddress: '', lanPort: 8081, lanKeys: [], lanBatchSwaps: true, lanSwapDwellSeconds: 30, lanQueueTimeoutSeconds: 120,
     modelDirs: [], backends: [], skipLMStudio: false, pinnedModels: [], useBenchmarkSelection: true, zoom: 1, showHistoryBodies: false, hfUser: '', hideReadmeImages: false,
   }),

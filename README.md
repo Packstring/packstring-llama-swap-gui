@@ -18,6 +18,8 @@ Packstring does not replace llama-swap. It is not a chat app. Use a client such 
 - ROCm builds may need AMD's HIP SDK. Packstring adds its runtime folder to the model's PATH when it finds the SDK.
 - SYCL builds may need Intel's oneAPI Base Toolkit. Packstring finds `ONEAPI_ROOT` or the default `%ProgramFiles(x86)%\Intel\oneAPI` install and adds its runtime folders to the model's PATH. The Intel graphics driver still provides the Level Zero loader.
 - Estimates VRAM use, recommends placements, benchmarks backends, and provides per-model tuning.
+- Shows generation and prompt speed trends, average tok/W, GPU power against a known limit where available, and fan telemetry where the driver reports it.
+- Optionally shows measured GPU-only energy and electricity cost over the selected window; it never estimates whole-system power.
 - Offers explicit NVIDIA power profiles and a power sweep with tok/s and tok/W scoring. The service restores stock limits after a sweep, crash, driver reset or exit; AMD Windows limits need an ADLX helper that isn't written yet ([#12](https://github.com/Packstring/packstring-llama-swap-gui/issues/12)).
 - Lets each model use its default chat template, a built-in template name, or a `.jinja` file; the model card includes a small tool-call test.
 - Has one-click Gaming mode: it unloads the remembered local models, holds Packstring gateway requests with a clear `503`, and restores those models when turned off. Direct clients sent straight to llama-swap are not held.

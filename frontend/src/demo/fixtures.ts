@@ -21,15 +21,15 @@ export const gpus: G.GPU[] = [
 
 function telemetry(base: number, power: number) {
   return Array.from({ length: 60 }, (_, i) => ({
-    at: ago(120 - i * 2), tempC: base + Math.round(4 * Math.sin(i / 6)), hotspotC: base + 14, powerW: power + Math.round(30 * Math.sin(i / 5)),
+    at: ago(120 - i * 2), tempC: base + Math.round(4 * Math.sin(i / 6)), hotspotC: base + 14, powerW: power + Math.round(30 * Math.sin(i / 5)), powerAvailable: true,
     gpuClockMHz: 2400 + 60 * Math.sin(i / 4), memoryClockMHz: 2500, utilPct: 45 + Math.round(35 * Math.sin(i / 5)), utilAvailable: true,
   }));
 }
 
 export const samples = (): G.Sample[] => [
-  { index: 0, usedMiB: 19870, freeMiB: 4690, memoryAvailable: true, utilPct: 72, utilAvailable: true, tempC: 61, hotspotC: 78, tempAvailable: true, powerW: 284, powerAvailable: true, gpuClockMHz: 2465, memoryClockMHz: 2500, clocksAvailable: true, history: telemetry(58, 260), throttling: false },
-  { index: 1, usedMiB: 11240, freeMiB: 5136, memoryAvailable: true, utilPct: 38, utilAvailable: true, tempC: 54, hotspotC: 66, tempAvailable: true, powerW: 171, powerAvailable: true, gpuClockMHz: 2610, memoryClockMHz: 1313, clocksAvailable: true, history: telemetry(52, 160), throttling: false },
-  { index: 2, usedMiB: 210, freeMiB: 302, memoryAvailable: true, utilPct: 3, utilAvailable: true, tempC: 44, hotspotC: 0, tempAvailable: true, powerW: 0, powerAvailable: false, gpuClockMHz: 0, memoryClockMHz: 0, clocksAvailable: false, throttling: false },
+  { index: 0, name: 'AMD Radeon RX 7900 XTX', usedMiB: 19870, freeMiB: 4690, memoryAvailable: true, utilPct: 72, utilAvailable: true, tempC: 61, hotspotC: 78, tempAvailable: true, powerW: 284, powerAvailable: true, fanPercent: 64, fanRPM: 0, fanAvailable: true, fanRPMAvailable: false, gpuClockMHz: 2465, memoryClockMHz: 2500, clocksAvailable: true, history: telemetry(58, 260), throttling: false },
+  { index: 1, name: 'NVIDIA GeForce RTX 4070 Ti SUPER', usedMiB: 11240, freeMiB: 5136, memoryAvailable: true, utilPct: 38, utilAvailable: true, tempC: 54, hotspotC: 66, tempAvailable: true, powerW: 171, powerAvailable: true, fanPercent: 0, fanRPM: 1420, fanAvailable: false, fanRPMAvailable: true, gpuClockMHz: 2610, memoryClockMHz: 1313, clocksAvailable: true, history: telemetry(52, 160), throttling: false },
+  { index: 2, name: 'AMD Radeon(TM) Graphics', usedMiB: 210, freeMiB: 302, memoryAvailable: true, utilPct: 3, utilAvailable: true, tempC: 44, hotspotC: 0, tempAvailable: true, powerW: 0, powerAvailable: false, fanPercent: 0, fanRPM: 0, fanAvailable: false, fanRPMAvailable: false, gpuClockMHz: 0, memoryClockMHz: 0, clocksAvailable: false, throttling: false },
 ];
 
 const cmd = (model: string, dev: string, ctx: number, extra: Partial<L.Cmd> = {}): L.Cmd => ({
@@ -75,24 +75,28 @@ export const lanes = (): M.LanesView => ({
 });
 
 const win = (gen: number, pp: number, req: number): M.PerfWindow => ({
-  requests: req, requestsPerMinute: req / 1, promptAverageTokensPerSecond: pp, promptP50TokensPerSecond: pp * 0.97, promptP95TokensPerSecond: pp * 1.2,
+  requests: req, promptTokens: req * 1200, generatedTokens: req * 600, requestsPerMinute: req / 1, promptAverageTokensPerSecond: pp, promptP50TokensPerSecond: pp * 0.97, promptP95TokensPerSecond: pp * 1.2,
   generationAverageTokensPerSecond: gen, generationP50TokensPerSecond: gen * 1.01, generationP95TokensPerSecond: gen * 1.1, promptProcessingAverageMs: 310, running: 1,
+});
+const energyView = (tokens: number, kWh: number, currency = ''): M.PerfEnergy => ({
+  energyJoules: kWh * 3_600_000, energyKWh: kWh, energyAvailable: true, energySource: 'integrated GPU power samples', currency,
+  generatedTokens: tokens, averageTokensPerWatt: tokens / (kWh * 3_600_000), cost: currency ? kWh * 0.22 : 0, costPerMillionGeneratedTokens: currency ? (kWh * 0.22 * 1_000_000) / tokens : 0,
 });
 const series = (gen: number, pp: number) => Array.from({ length: 40 }, (_, i) => ({ at: ago(600 - i * 15), generationTokensPerSecond: gen + 8 * Math.sin(i / 3), promptTokensPerSecond: pp + 120 * Math.cos(i / 4) }));
 
 export const perf = (): M.PerfView => ({
-  now: new Date().toISOString(), error: '',
+  now: new Date().toISOString(), error: '', gpus, samples: samples(), oneMinuteEnergy: energyView(4800, 0.04, '$'), energy: energyView(22200, 0.18, '$'),
   models: [
     {
       id: 'qwen3-30b-a3b', name: 'Qwen3 30B A3B', state: 'ready', busySlots: 1, totalSlots: 2, slotsKnown: true,
       lastRequest: { slot: 0, task: 412, promptTokens: 1840, promptMs: 1290, promptTokensPerSecond: 1426, generatedTokens: 612, generationMs: 6300, generationTokensPerSecond: 97.1, promptProcessingMs: 1290, arrivedAt: ago(12) },
-      oneMinute: win(96.4, 1390, 4), fifteenMinutes: win(94.8, 1350, 37), series: series(95, 1380),
+      oneMinute: win(96.4, 1390, 4), fifteenMinutes: win(94.8, 1350, 37), oneMinuteEnergy: energyView(2400, 0.02, '$'), fifteenMinutesEnergy: energyView(22200, 0.18, '$'), series: series(95, 1380),
       live: [{ slot: 1, task: 413, generated: 188, tokensPerSecond: 98.2, averageTokensPerSecond: 96.9 }],
     },
     {
       id: 'gemma-3-12b', name: 'Gemma 3 12B', state: 'starting', busySlots: 0, totalSlots: 2, slotsKnown: true,
       lastRequest: { slot: 0, task: 77, promptTokens: 920, promptMs: 880, promptTokensPerSecond: 1045, generatedTokens: 301, generationMs: 6950, generationTokensPerSecond: 43.3, promptProcessingMs: 880, arrivedAt: ago(1300) },
-      oneMinute: win(0, 0, 0), fifteenMinutes: win(43.1, 1010, 6), series: series(43, 1000), live: [],
+      oneMinute: win(0, 0, 0), fifteenMinutes: win(43.1, 1010, 6), oneMinuteEnergy: energyView(0, 0), fifteenMinutesEnergy: energyView(3600, 0.09, '$'), series: series(43, 1000), live: [],
     },
   ],
 });
