@@ -17,27 +17,29 @@ import (
 type Cmd struct {
 	Binary           string   `json:"binary"`
 	Args             []string `json:"args"`
-	Model            string   `json:"model"`            // -m / --model
-	Port             string   `json:"port"`             // --port; ${PORT} stays symbolic
-	Devices          []string `json:"devices"`          // --device / -dev, comma-separated
-	SplitMode        string   `json:"splitMode"`        // -sm / --split-mode
-	TensorSplit      string   `json:"tensorSplit"`      // -ts / --tensor-split, as written
-	MainGPU          int      `json:"mainGPU"`          // -mg / --main-gpu; index into Devices
-	OverrideTensor   []string `json:"overrideTensor"`   // -ot / --override-tensor rules
-	Ctx              int      `json:"ctx"`              // -c / --ctx-size; 0 = llama.cpp's default
-	Batch            int      `json:"batch"`            // -b / --batch-size
-	UBatch           int      `json:"ubatch"`           // -ub / --ubatch-size
-	KV               string   `json:"kv"`               // -ctk / --cache-type-k
-	KVV              string   `json:"kvV"`              // -ctv / --cache-type-v
-	FlashAttn        string   `json:"flashAttn"`        // -fa / --flash-attn
-	GPULayers        int      `json:"gpuLayers"`        // -ngl / --n-gpu-layers
-	CPUMoE           int      `json:"cpuMoe"`           // -ncmoe / --n-cpu-moe
-	Threads          int      `json:"threads"`          // -t / --threads
-	CacheRam         int      `json:"cacheRam"`         // --cache-ram, MiB of prompt cache
-	Parallel         int      `json:"parallel"`         // -np / --parallel
-	Temp             float64  `json:"temp"`             // --temp / --temperature
-	TopP             float64  `json:"topP"`             // --top-p
-	RepeatPenalty    float64  `json:"repeatPenalty"`    // --repeat-penalty
+	Model            string   `json:"model"`          // -m / --model
+	Port             string   `json:"port"`           // --port; ${PORT} stays symbolic
+	Devices          []string `json:"devices"`        // --device / -dev, comma-separated
+	SplitMode        string   `json:"splitMode"`      // -sm / --split-mode
+	TensorSplit      string   `json:"tensorSplit"`    // -ts / --tensor-split, as written
+	MainGPU          int      `json:"mainGPU"`        // -mg / --main-gpu; index into Devices
+	OverrideTensor   []string `json:"overrideTensor"` // -ot / --override-tensor rules
+	Ctx              int      `json:"ctx"`            // -c / --ctx-size; 0 = llama.cpp's default
+	Batch            int      `json:"batch"`          // -b / --batch-size
+	UBatch           int      `json:"ubatch"`         // -ub / --ubatch-size
+	KV               string   `json:"kv"`             // -ctk / --cache-type-k
+	KVV              string   `json:"kvV"`            // -ctv / --cache-type-v
+	FlashAttn        string   `json:"flashAttn"`      // -fa / --flash-attn
+	GPULayers        int      `json:"gpuLayers"`      // -ngl / --n-gpu-layers
+	CPUMoE           int      `json:"cpuMoe"`         // -ncmoe / --n-cpu-moe
+	Threads          int      `json:"threads"`        // -t / --threads
+	CacheRam         int      `json:"cacheRam"`       // --cache-ram, MiB of prompt cache
+	Parallel         int      `json:"parallel"`       // -np / --parallel
+	Temp             float64  `json:"temp"`           // --temp / --temperature
+	TopP             float64  `json:"topP"`           // --top-p
+	RepeatPenalty    float64  `json:"repeatPenalty"`  // --repeat-penalty
+	LogVerbosity     int      `json:"logVerbosity"`   // -lv / --verbosity / --log-verbosity
+	HasLogVerbosity  bool     `json:"hasLogVerbosity"`
 	MMProj           string   `json:"mmproj"`           // --mmproj / -mm
 	ChatTemplate     string   `json:"chatTemplate"`     // --chat-template
 	ChatTemplateFile string   `json:"chatTemplateFile"` // --chat-template-file
@@ -262,6 +264,10 @@ func Parse(cmd string) Cmd {
 		case "--repeat-penalty":
 			c.RepeatPenalty, _ = strconv.ParseFloat(next(), 64)
 			c.present["repeat"] = true
+		case "-lv", "--verbosity", "--log-verbosity":
+			c.LogVerbosity, _ = strconv.Atoi(next())
+			c.HasLogVerbosity = true
+			c.present["logVerbosity"] = true
 		case "--mmproj", "-mm":
 			c.MMProj = next()
 		case "--chat-template":

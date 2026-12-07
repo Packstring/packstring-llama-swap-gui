@@ -26,6 +26,7 @@ import (
 	"github.com/packstring/packstring/internal/library"
 	"github.com/packstring/packstring/internal/loadstage"
 	"github.com/packstring/packstring/internal/logstore"
+	"github.com/packstring/packstring/internal/membreak"
 	"github.com/packstring/packstring/internal/procs"
 	"github.com/packstring/packstring/internal/supervisor"
 )
@@ -41,15 +42,17 @@ type LanesService struct {
 	devs     devices.Cache
 	flags    flagcatalogue.Cache
 
-	mu       sync.Mutex
-	gpuList  []gpu.GPU
-	loadErr  map[string]string             // model id -> why the last Load failed
-	loading  map[string]bool               // Load requested, llama-swap may not show it yet
-	diag     map[string]diagnose.Diagnosis // model id -> why it failed, in plain words
-	ready    map[string]time.Time          // models seen ready, since when (to notice crashes)
-	stopping map[string]time.Time          // models Packstring is stopping on purpose
-	stages   map[string]*loadstage.Tracker // active model loads, by model ID
-	cal      *calibration.Store
+	mu        sync.Mutex
+	gpuList   []gpu.GPU
+	loadErr   map[string]string             // model id -> why the last Load failed
+	loading   map[string]bool               // Load requested, llama-swap may not show it yet
+	diag      map[string]diagnose.Diagnosis // model id -> why it failed, in plain words
+	ready     map[string]time.Time          // models seen ready, since when (to notice crashes)
+	stopping  map[string]time.Time          // models Packstring is stopping on purpose
+	stages    map[string]*loadstage.Tracker // active model loads, by model ID
+	memory    map[string]*membreak.Parser   // current-load memory, by model ID
+	estimates map[string]int                // pre-load estimate for the current attempt
+	cal       *calibration.Store
 
 	watchCancel context.CancelFunc // stops the background crash watch
 	watchDone   chan struct{}      // closed when it has stopped
@@ -58,7 +61,7 @@ type LanesService struct {
 
 func NewLanesService(sup *SupervisorService, gpus *GPUService) *LanesService {
 	s := &LanesService{sup: sup, gpus: gpus, loadErr: map[string]string{}, loading: map[string]bool{},
-		diag: map[string]diagnose.Diagnosis{}, ready: map[string]time.Time{}, stopping: map[string]time.Time{}, stages: map[string]*loadstage.Tracker{}}
+		diag: map[string]diagnose.Diagnosis{}, ready: map[string]time.Time{}, stopping: map[string]time.Time{}, stages: map[string]*loadstage.Tracker{}, memory: map[string]*membreak.Parser{}, estimates: map[string]int{}}
 	if dir, err := appDataDir(); err == nil {
 		if store, err := calibration.Open(filepath.Join(dir, "calibration.json")); err == nil {
 			s.cal = store
@@ -238,6 +241,7 @@ func (s *LanesService) Get() LanesView {
 	out.View = lanes.Build(in)
 	s.rememberSeen(models, global, in.Devices, gpus)
 	s.addCalibration(&out.View, models, global)
+	s.addMemory(&out.View, in.Devices, gpus)
 	addLoadInfo(&out.View, loadInfo)
 	for i := range out.View.Lanes {
 		for j := range out.View.Lanes[i].Models {
@@ -408,6 +412,102 @@ type loadInfo struct {
 	loadStartedAt  time.Time
 }
 
+// addMemory maps parser device names through the same --list-devices match as
+// placement. The adapter index is used only to look up the already matched
+// GPU; it never decides which physical GPU a device belongs to.
+func (s *LanesService) addMemory(v *lanes.View, mapped map[string][]devices.Mapped, gpus []gpu.GPU) {
+	s.mu.Lock()
+	breakdowns := map[string]membreak.Breakdown{}
+	for id, parser := range s.memory {
+		if parser != nil {
+			breakdowns[id] = parser.Breakdown()
+		}
+	}
+	estimates := mapsCopy(s.estimates)
+	s.mu.Unlock()
+
+	byIndex := map[int]gpu.GPU{}
+	for _, g := range gpus {
+		byIndex[g.Index] = g
+	}
+	add := func(m *lanes.Model) {
+		if m.State != "ready" && m.State != "starting" {
+			return
+		}
+		b, ok := breakdowns[m.ID]
+		if !ok || b.TotalMiB <= 0 {
+			m.MemoryBreakdownNeedsVerbosity = m.State == "ready" && m.Cmd.LogVerbosity < 4
+			return
+		}
+		out := lanes.MemoryBreakdown{HostMiB: b.HostMiB}
+		byIdentity := map[string]int{}
+		for _, d := range b.Devices {
+			if d.IsHost() {
+				continue
+			}
+			n := d.TotalMiB()
+			match := mapped[m.Cmd.Binary]
+			var md devices.Mapped
+			found := false
+			for _, candidate := range match {
+				if candidate.Name == d.Name {
+					md, found = candidate, true
+					break
+				}
+			}
+			g, physical := byIndex[md.GPU]
+			if !found || md.GPU < 0 || !physical {
+				out.OtherMiB += n
+				continue
+			}
+			identity := gpu.IdentityOf(g)
+			key := gpu.IdentityKey(identity)
+			i, exists := byIdentity[key]
+			if !exists {
+				i = len(out.GPUs)
+				byIdentity[key] = i
+				out.GPUs = append(out.GPUs, lanes.MemoryGPU{Device: d.Name, GPU: identity})
+			}
+			row := &out.GPUs[i]
+			row.WeightsMiB += d.WeightsMiB
+			row.KVMiB += d.KVMiB
+			row.ComputeMiB += d.ComputeMiB
+			row.DraftMiB += d.DraftMiB
+			row.VisionMiB += d.VisionMiB
+			row.OtherMiB += d.OtherMiB
+		}
+		out.TotalMiB = out.HostMiB + out.OtherMiB
+		for _, g := range out.GPUs {
+			out.TotalMiB += g.WeightsMiB + g.KVMiB + g.ComputeMiB + g.DraftMiB + g.VisionMiB + g.OtherMiB
+		}
+		if estimates[m.ID] > 0 {
+			out.EstimatedMiB = estimates[m.ID]
+		} else {
+			out.EstimatedMiB = m.EstimatedMiB
+		}
+		m.Memory = &out
+	}
+	for i := range v.Lanes {
+		for j := range v.Lanes[i].Models {
+			add(&v.Lanes[i].Models[j])
+		}
+	}
+	for i := range v.Split {
+		add(&v.Split[i])
+	}
+	for i := range v.Unpinned {
+		add(&v.Unpinned[i])
+	}
+}
+
+func mapsCopy(in map[string]int) map[string]int {
+	out := map[string]int{}
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
 // loadInfo returns only active, non-failed attempts; ready and stopped cards
 // should not retain an old progress line.
 func (s *LanesService) loadInfo(state map[string]string) map[string]loadInfo {
@@ -478,6 +578,15 @@ func (s *LanesService) acceptLogLine(id, line string, at time.Time) {
 		}
 		tr = loadstage.New(at)
 		s.stages[id] = tr
+	}
+	if loadstage.Detect(line) == loadstage.Starting {
+		if s.memory == nil {
+			s.memory = map[string]*membreak.Parser{}
+		}
+		s.memory[id] = membreak.New()
+	}
+	if s.memory != nil && s.memory[id] != nil {
+		s.memory[id].Consume(line)
 	}
 	tr.Observe(line, at)
 }
@@ -822,10 +931,14 @@ func (s *LanesService) load(id string, bypassGaming bool) error {
 	if !bypassGaming && s.sup != nil && s.sup.gamingActive() {
 		return errors.New("Packstring is in Gaming mode")
 	}
+	estimateMiB := 0
 	if s.models != nil {
 		result, err := s.models.fitModel(id)
 		if err != nil {
 			return err
+		}
+		for _, g := range result.GPUs {
+			estimateMiB += g.NeededMiB
 		}
 		if result.Overall == fitcheck.WontFit {
 			return fmt.Errorf("%s", fitFailureMessage(result))
@@ -853,7 +966,19 @@ func (s *LanesService) load(id string, bypassGaming bool) error {
 	if s.stages == nil {
 		s.stages = map[string]*loadstage.Tracker{}
 	}
+	if s.memory == nil {
+		s.memory = map[string]*membreak.Parser{}
+	}
+	if s.estimates == nil {
+		s.estimates = map[string]int{}
+	}
 	s.stages[id] = loadstage.New(started)
+	s.memory[id] = membreak.New()
+	if estimateMiB > 0 {
+		s.estimates[id] = estimateMiB
+	} else {
+		delete(s.estimates, id)
+	}
 	delete(s.loadErr, id)
 	delete(s.diag, id)
 	delete(s.stopping, id)
@@ -905,6 +1030,8 @@ func (s *LanesService) Unload(id string) error {
 	delete(s.loadErr, id)
 	delete(s.diag, id)
 	delete(s.stages, id)
+	delete(s.memory, id)
+	delete(s.estimates, id)
 	s.mu.Unlock()
 	s.expectStop(id)
 	logEvent(id, logstore.Info, "Unloading %s", id)

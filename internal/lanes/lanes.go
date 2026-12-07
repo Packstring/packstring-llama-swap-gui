@@ -14,21 +14,46 @@ import (
 
 // Model is one model as the lanes view shows it.
 type Model struct {
-	ID                 string          `json:"id"`
-	Name               string          `json:"name"`
-	Cmd                Cmd             `json:"cmd"`
-	Backend            string          `json:"backend"` // e.g. "Vulkan", "CUDA"; "" if unknown
-	GPUs               []int           `json:"gpus"`    // gpu.GPU.Index per device, in --device order, unique
-	State              string          `json:"state"`   // llama-swap state: "" (stopped), starting, ready, stopping...
-	FileMiB            int             `json:"fileMiB"` // .gguf size on disk (all shards); 0 if unknown
-	Notes              []string        `json:"notes"`   // why it's unpinned, or mapping doubts
-	DeviceWarnings     []DeviceWarning `json:"deviceWarnings"`
-	Line               int             `json:"line"`
-	LoadStage          string          `json:"loadStage"`
-	LoadStageStartedAt time.Time       `json:"loadStageStartedAt"`
-	LoadStartedAt      time.Time       `json:"loadStartedAt"`
-	EstimatedMiB       int             `json:"estimatedMiB"`
-	MeasuredMiB        int             `json:"measuredMiB"`
+	ID                            string           `json:"id"`
+	Name                          string           `json:"name"`
+	Cmd                           Cmd              `json:"cmd"`
+	Backend                       string           `json:"backend"` // e.g. "Vulkan", "CUDA"; "" if unknown
+	GPUs                          []int            `json:"gpus"`    // gpu.GPU.Index per device, in --device order, unique
+	State                         string           `json:"state"`   // llama-swap state: "" (stopped), starting, ready, stopping...
+	FileMiB                       int              `json:"fileMiB"` // .gguf size on disk (all shards); 0 if unknown
+	Notes                         []string         `json:"notes"`   // why it's unpinned, or mapping doubts
+	DeviceWarnings                []DeviceWarning  `json:"deviceWarnings"`
+	Line                          int              `json:"line"`
+	LoadStage                     string           `json:"loadStage"`
+	LoadStageStartedAt            time.Time        `json:"loadStageStartedAt"`
+	LoadStartedAt                 time.Time        `json:"loadStartedAt"`
+	EstimatedMiB                  int              `json:"estimatedMiB"`
+	MeasuredMiB                   int              `json:"measuredMiB"`
+	Memory                        *MemoryBreakdown `json:"memory,omitempty"`
+	MemoryBreakdownNeedsVerbosity bool             `json:"memoryBreakdownNeedsVerbosity,omitempty"`
+}
+
+// MemoryBreakdown is the last completed or partial breakdown from this
+// model's current load. GPU identities are stable adapter identities, not
+// Packstring's volatile adapter indexes.
+type MemoryBreakdown struct {
+	GPUs         []MemoryGPU `json:"gpus,omitempty"`
+	HostMiB      int         `json:"hostMiB,omitempty"`
+	OtherMiB     int         `json:"otherMiB,omitempty"`
+	TotalMiB     int         `json:"totalMiB,omitempty"`
+	EstimatedMiB int         `json:"estimatedMiB,omitempty"`
+}
+
+// MemoryGPU is one physical adapter's part of a model load.
+type MemoryGPU struct {
+	Device     string       `json:"device"`
+	GPU        gpu.Identity `json:"gpu"`
+	WeightsMiB int          `json:"weightsMiB,omitempty"`
+	KVMiB      int          `json:"kvMiB,omitempty"`
+	ComputeMiB int          `json:"computeMiB,omitempty"`
+	DraftMiB   int          `json:"draftMiB,omitempty"`
+	VisionMiB  int          `json:"visionMiB,omitempty"`
+	OtherMiB   int          `json:"otherMiB,omitempty"`
 }
 
 // DeviceWarning is shown when a remembered --device name now selects another

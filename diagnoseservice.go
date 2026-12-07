@@ -12,6 +12,7 @@ import (
 	"github.com/packstring/packstring/internal/library"
 	"github.com/packstring/packstring/internal/loadstage"
 	"github.com/packstring/packstring/internal/logstore"
+	"github.com/packstring/packstring/internal/membreak"
 )
 
 // streamSettle is how long to wait after a failure before reading the log:
@@ -158,6 +159,8 @@ func (s *LanesService) watchExits(state map[string]string) {
 	if state == nil {
 		clear(s.ready) // llama-swap is down or restarting: start over
 		clear(s.stages)
+		clear(s.memory) // a service restart will produce a fresh load log
+		clear(s.estimates)
 		return
 	}
 	now := time.Now()
@@ -188,12 +191,20 @@ func (s *LanesService) watchExits(state map[string]string) {
 				if s.stages == nil {
 					s.stages = map[string]*loadstage.Tracker{}
 				}
+				if s.memory == nil {
+					s.memory = map[string]*membreak.Parser{}
+				}
 				if s.stages[id] == nil {
 					s.stages[id] = loadstage.New(now)
+				}
+				if s.memory[id] == nil {
+					s.memory[id] = membreak.New()
 				}
 			}
 		} else {
 			delete(s.stages, id)
+			delete(s.memory, id)
+			delete(s.estimates, id)
 		}
 	}
 	for id, t := range s.stopping {

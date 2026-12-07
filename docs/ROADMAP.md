@@ -37,6 +37,7 @@ Stages 1 to 6 are done, except AMD power limits on Windows. Intel GPU support ([
   - Request history.
   - Benchmarking across backends.
   - VRAM calibration.
+  - Per-load memory breakdowns from llama-server's own load log at log level 4 for weights, KV cache, compute, draft and vision buffers, including host RAM, with estimate-versus-measured totals. New Packstring models enable it by default; existing model cards offer a previewed next-load change that adds about 250 log lines.
   - Placement recommendations.
   - GPU temperature and power where the vendor provides a supported source.
   - Model loading progress.
