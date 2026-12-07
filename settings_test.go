@@ -90,6 +90,24 @@ func TestBenchmarkSelectionSettingPersists(t *testing.T) {
 	}
 }
 
+func TestElectricitySettingsPersist(t *testing.T) {
+	st := &settingsStore{path: filepath.Join(t.TempDir(), "settings.json"), s: defaultSettings()}
+	if _, err := st.update(func(s *Settings) {
+		s.ElectricityPricePerKWh = 0.24
+		s.ElectricityCurrency = "€"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	again := &settingsStore{path: st.path}
+	if err := again.load(); err != nil {
+		t.Fatal(err)
+	}
+	got := again.get()
+	if got.ElectricityPricePerKWh != 0.24 || got.ElectricityCurrency != "€" {
+		t.Fatalf("electricity settings = %+v", got)
+	}
+}
+
 func TestDeviceIdentitiesPersistByModelAndDeviceName(t *testing.T) {
 	st := &settingsStore{path: filepath.Join(t.TempDir(), "settings.json"), s: defaultSettings()}
 	want := gpu.Identity{Name: "NVIDIA GeForce RTX 4070 Ti SUPER", UUID: "GPU-4070"}

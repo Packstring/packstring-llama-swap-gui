@@ -25,6 +25,9 @@ func TestWindowCountsRunningRequests(t *testing.T) {
 	if w.PromptAverageTokensPerSecond != 1000 {
 		t.Fatalf("prompt avg = %v, want 1000 from the finished request only", w.PromptAverageTokensPerSecond)
 	}
+	if w.PromptTokens != 100 || w.GeneratedTokens != 400 {
+		t.Fatalf("token totals = prompt %d generated %d, want 100 and 400", w.PromptTokens, w.GeneratedTokens)
+	}
 
 	// With nothing running and nothing finished in the last minute, it's empty.
 	if w := window(rows[1:], nil, now, time.Minute); w.Requests != 0 || w.Running != 0 {

@@ -351,6 +351,14 @@
       {/if}
       <label class="check wide"><input type="checkbox" bind:checked={settings.useBenchmarkSelection} /> Use comparable benchmark results to choose builds</label>
       <p class="muted small field-note">When off, Packstring uses CUDA for NVIDIA, ROCm for AMD, and Vulkan for Intel or as the fallback.</p>
+      <div class="wide cost-settings">
+        <strong>Electricity cost</strong>
+        <p class="muted small">Optional GPU-only cost estimate on the Performance page. Packstring uses measured GPU energy, not whole-system power. Leave the currency symbol empty to hide cost.</p>
+        <div class="settings-grid compact">
+          <label>Price per kWh<input type="number" min="0" step="0.001" bind:value={settings.electricityPricePerKWh} placeholder="0.15" /></label>
+          <label>Currency symbol<input maxlength="4" bind:value={settings.electricityCurrency} placeholder="$" /></label>
+        </div>
+      </div>
       <div><button class="primary" disabled={busy} onclick={save}>Save</button></div>
     </div>
   {:else}

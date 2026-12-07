@@ -132,6 +132,10 @@ type Sample struct {
 	TempAvailable   bool             `json:"tempAvailable"`
 	PowerW          float64          `json:"powerW"`
 	PowerAvailable  bool             `json:"powerAvailable"`
+	FanPercent      float64          `json:"fanPercent"`
+	FanRPM          int              `json:"fanRPM"`
+	FanAvailable    bool             `json:"fanAvailable"`
+	FanRPMAvailable bool             `json:"fanRPMAvailable"`
 	GPUClockMHz     int              `json:"gpuClockMHz"`
 	MemoryClockMHz  int              `json:"memoryClockMHz"`
 	ClocksAvailable bool             `json:"clocksAvailable"`
@@ -154,6 +158,7 @@ type TelemetryPoint struct {
 	TempC          int       `json:"tempC"`
 	HotspotC       int       `json:"hotspotC"`
 	PowerW         float64   `json:"powerW"`
+	PowerAvailable bool      `json:"powerAvailable"`
 	GPUClockMHz    int       `json:"gpuClockMHz"`
 	MemoryClockMHz int       `json:"memoryClockMHz"`
 	UtilPct        int       `json:"utilPct"`
@@ -194,7 +199,7 @@ func (h *HistoryStore) Add(samples []Sample) []Sample {
 	now := h.now()
 	for i := range samples {
 		key := sampleKey(samples[i])
-		point := TelemetryPoint{At: now, TempC: samples[i].TempC, HotspotC: samples[i].HotspotC, PowerW: samples[i].PowerW,
+		point := TelemetryPoint{At: now, TempC: samples[i].TempC, HotspotC: samples[i].HotspotC, PowerW: samples[i].PowerW, PowerAvailable: samples[i].PowerAvailable,
 			GPUClockMHz: samples[i].GPUClockMHz, MemoryClockMHz: samples[i].MemoryClockMHz, UtilPct: samples[i].UtilPct, UtilAvailable: samples[i].UtilAvailable}
 		rows := h.rows[key]
 		// Several pages poll Sample every 2 s each; keep one point per
