@@ -702,7 +702,7 @@ type BusyModel struct {
 // Busy lists loaded models with requests in progress. Saving config.yaml
 // makes llama-swap reload, which stops every model and cuts these requests
 // off, so the UI asks before saving. Each model's own llama-server is asked
-// (its /slots), not llama-swap: v274 doesn't report in-flight requests, and
+// (its /slots), not llama-swap: v274-v279 don't report in-flight requests, and
 // /upstream/{id} would start a stopped model. A model that can't be asked
 // (other backend, --no-slots) isn't counted.
 //
@@ -846,7 +846,7 @@ func (s *LanesService) listed(base, id string) bool {
 }
 
 // restoreAfterReload works around llama-swap stopping every model when it
-// reloads config.yaml (v274 swaps in a new server on each change). Call it
+// reloads config.yaml (v274-v279 swap in a new server on each change). Call it
 // right after saving, with the models that were running before: it waits
 // for the reload, then loads them again, plus also (a newly added model the
 // user asked to load) once llama-swap lists it.

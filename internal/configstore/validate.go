@@ -23,7 +23,12 @@ import (
 )
 
 // SchemaVersion is the llama-swap release the vendored schema came from.
-const SchemaVersion = "v274"
+const SchemaVersion = "v279"
+
+// MinLlamaSwapVersion is the oldest llama-swap Packstring has tested against.
+// Older releases get a warning; newer schema versions don't raise it, because
+// Packstring only writes config fields that v274 already understands.
+const MinLlamaSwapVersion = "v274"
 
 //go:embed schema/config-schema.json
 var schemaJSON []byte

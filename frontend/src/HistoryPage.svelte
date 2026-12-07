@@ -155,7 +155,7 @@
   {:else}
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>Time</th><th>Model</th><th>Client</th><th>Status</th><th>Duration</th><th>Tokens</th><th>Prompt</th><th>Generation</th><th>Load</th><th></th></tr></thead>
+        <thead><tr><th>Time</th><th>Model</th><th>Client</th><th>Status</th><th>Duration</th><th>Tokens</th><th>Draft rounds</th><th>Prompt</th><th>Generation</th><th>Load</th><th></th></tr></thead>
         <tbody>
           {#each view?.records ?? [] as record (record.key)}
             <tr>
@@ -165,6 +165,7 @@
               <td>{#if record.status}<span class="badge" class:ok={record.status >= 200 && record.status < 400} class:err={record.status >= 400}>{record.status}</span>{:else}–{/if}</td>
               <td class="num">{duration(record.durationMs)}</td>
               <td class="num">{record.tokens.inputTokens} in · {record.tokens.outputTokens} out</td>
+              <td class="num">{record.tokens.draftRounds > 0 ? record.tokens.draftRounds : '–'}</td>
               <td class="num">{number(record.tokens.promptTokensPerSecond)} tok/s</td>
               <td class="num">{number(record.tokens.tokensPerSecond)} tok/s</td>
               <td>

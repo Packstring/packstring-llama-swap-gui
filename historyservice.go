@@ -23,7 +23,7 @@ import (
 	"github.com/packstring/packstring/internal/supervisor"
 )
 
-// llama-swap v274 answers limit=1000 with 400 "limit must be between 1 and
+// llama-swap v274 (and v279) answers limit=1000 with 400 "limit must be between 1 and
 // 999"; pages come newest first, so paging stops at the first page that
 // holds nothing new and a modest page size keeps each refresh small.
 const historyPageLimit = 200
@@ -38,6 +38,7 @@ type HistoryTokens struct {
 	CacheTokens     int64   `json:"cacheTokens"`
 	DraftTokens     int64   `json:"draftTokens"`
 	DraftAccTokens  int64   `json:"draftAcceptedTokens"`
+	DraftRounds     int64   `json:"draftRounds"`
 	InputTokens     int64   `json:"inputTokens"`
 	OutputTokens    int64   `json:"outputTokens"`
 	ReasoningTokens int64   `json:"reasoningTokens"`
@@ -461,7 +462,7 @@ func makeHistoryRecord(key, runID string, activity history.Activity, spans []his
 	if activity.ClientLabel != "" {
 		client += " · " + activity.ClientLabel
 	}
-	return HistoryRecord{Key: key, RunID: runID, ID: activity.ID, Timestamp: activity.Timestamp, Src: activity.Src, Client: client, ClientLabel: activity.ClientLabel, Model: activity.Model, Task: activity.Task, Route: activity.Route, RequestPath: activity.RequestPath, Status: activity.ResponseStatus, DurationMS: activity.DurationMS, Tokens: HistoryTokens{CacheTokens: activity.Tokens.CacheTokens, DraftTokens: activity.Tokens.DraftTokens, DraftAccTokens: activity.Tokens.DraftAccTokens, InputTokens: activity.Tokens.InputTokens, OutputTokens: activity.Tokens.OutputTokens, ReasoningTokens: activity.Tokens.ReasoningTokens, PromptPerSecond: activity.Tokens.PromptPerSecond, TokensPerSecond: activity.Tokens.TokensPerSecond}, CaptureID: activity.CaptureID, HasCapture: activity.HasCapture, CausedLoad: linkLoad(activity, spans, runID)}
+	return HistoryRecord{Key: key, RunID: runID, ID: activity.ID, Timestamp: activity.Timestamp, Src: activity.Src, Client: client, ClientLabel: activity.ClientLabel, Model: activity.Model, Task: activity.Task, Route: activity.Route, RequestPath: activity.RequestPath, Status: activity.ResponseStatus, DurationMS: activity.DurationMS, Tokens: HistoryTokens{CacheTokens: activity.Tokens.CacheTokens, DraftTokens: activity.Tokens.DraftTokens, DraftAccTokens: activity.Tokens.DraftAccTokens, DraftRounds: activity.Tokens.DraftRounds, InputTokens: activity.Tokens.InputTokens, OutputTokens: activity.Tokens.OutputTokens, ReasoningTokens: activity.Tokens.ReasoningTokens, PromptPerSecond: activity.Tokens.PromptPerSecond, TokensPerSecond: activity.Tokens.TokensPerSecond}, CaptureID: activity.CaptureID, HasCapture: activity.HasCapture, CausedLoad: linkLoad(activity, spans, runID)}
 }
 
 func (s *HistoryService) Get(filter HistoryFilter) HistoryPage {

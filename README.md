@@ -66,7 +66,7 @@ Packstring does not replace llama-swap. It is not a chat app. Use a client such 
 
 | Area | Supported now |
 | --- | --- |
-| llama-swap | v274 config schema and tested API/log behaviour. Other versions may work, but are not guaranteed. |
+| llama-swap | v279 config schema. API and log behaviour tested against v277 and v279; versions older than v274 get a warning. Other versions may work, but are not guaranteed. |
 | llama.cpp | Official Windows x64 release families named `bNNNNN`; Packstring selects builds that report usable devices. |
 | Backends | CUDA for NVIDIA; ROCm/HIP for AMD; SYCL for Intel; Vulkan for all three and for mixed-vendor placement. |
 | GPU vendors | NVIDIA and AMD, tested daily. Intel Arc and recent Intel integrated graphics are supported in code and fixture-tested; real Intel hardware testing is still pending. |

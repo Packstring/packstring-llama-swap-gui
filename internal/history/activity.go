@@ -15,6 +15,7 @@ type Tokens struct {
 	CacheTokens     int64   `json:"cache_tokens"`
 	DraftTokens     int64   `json:"draft_tokens"`
 	DraftAccTokens  int64   `json:"draft_acc_tokens"`
+	DraftRounds     int64   `json:"draft_rounds"`
 	InputTokens     int64   `json:"input_tokens"`
 	OutputTokens    int64   `json:"output_tokens"`
 	ReasoningTokens int64   `json:"reasoning_tokens"`
@@ -42,7 +43,7 @@ type Activity struct {
 	Metadata       map[string]any `json:"metadata"`
 }
 
-// ActivityPage is the paginated response from llama-swap v274.
+// ActivityPage is the paginated response from llama-swap v274+ (v279 adds draft_rounds).
 type ActivityPage struct {
 	Data       []Activity `json:"data"`
 	Page       int        `json:"page"`
@@ -88,7 +89,7 @@ func ActivityKey(runID string, id int64) string {
 	return runID + ":" + strconv.FormatInt(id, 10)
 }
 
-// ParseActivityPage validates the real v274 response shape before it reaches
+// ParseActivityPage validates the real llama-swap response shape before it reaches
 // the service, including timestamps with an explicit offset.
 func ParseActivityPage(b []byte) (ActivityPage, error) {
 	var page ActivityPage
