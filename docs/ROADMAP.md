@@ -9,9 +9,9 @@ Open work is tracked in the [public issues](https://github.com/Packstring/packst
 - **P1**: makes it better than the current setup.
 - **P2**: later.
 
-## Where things stand (2026-12-04)
+## Where things stand (2026-12-07)
 
-Stages 1 to 6 are done, except AMD power limits on Windows. Intel GPU support ([#10](https://github.com/Packstring/packstring-llama-swap-gui/issues/10)) is implemented and fixture-tested; its Windows acceptance test ([#13](https://github.com/Packstring/packstring-llama-swap-gui/issues/13)) remains open because this host has no Intel GPU. The latest release is **v0.1.34** (2026-12-04): Scoop and winget installs no longer offer a per-user copy. v0.1.33, the same day, was the first release with Stage 6 and the first published only by the public repo.
+Stages 1 to 6 are done, except AMD power limits on Windows. Intel GPU support ([#10](https://github.com/Packstring/packstring-llama-swap-gui/issues/10)) is implemented and fixture-tested; its Windows acceptance test ([#13](https://github.com/Packstring/packstring-llama-swap-gui/issues/13)) remains open because this host has no Intel GPU. The latest release is **v0.1.35** (2026-12-07): Settings → Installation can now uninstall the per-user copy, the exe's file properties carry the real version, and the public repo is now [Packstring/packstring-llama-swap-gui](https://github.com/Packstring/packstring-llama-swap-gui) (old links redirect). v0.1.34 (2026-12-04) stopped offering a per-user copy to Scoop and winget installs. v0.1.33, the same day, was the first release with Stage 6 and the first published only by the public repo.
 
 **Built and tested on the dev machine:**
 - **GPU lanes.**
