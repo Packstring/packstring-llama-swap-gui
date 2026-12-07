@@ -165,6 +165,9 @@ func (st *settingsStore) load() error {
 }
 
 func (st *settingsStore) get() Settings {
+	if st == nil { // services built in tests or before settings load
+		return Settings{}
+	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	return st.s

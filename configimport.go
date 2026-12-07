@@ -54,11 +54,20 @@ func (c *ConfigService) ImportConfig() (ConfigImport, error) {
 	problems := configstore.Validate(b)
 	return ConfigImport{
 		SourcePath: p,
-		Summary:    decorateImport(summary, src, c.lanes, c.sup.settings.get().AdoptedModels),
+		Summary:    decorateImport(summary, src, c.lanes, c.adoptedModels()),
 		Problems:   problems,
 		Preview: ConfigPreview{Current: current.Doc.Text, Text: src, BaseHash: current.Doc.Hash,
 			Notes: []string{"The selected file is copied into Packstring's configured config path; the original stays untouched."}},
 	}, nil
+}
+
+// adoptedModels is nil-safe: a ConfigService without a supervisor or
+// settings treats no model as adopted.
+func (c *ConfigService) adoptedModels() map[string]bool {
+	if c == nil || c.sup == nil {
+		return nil
+	}
+	return c.sup.settings.get().AdoptedModels
 }
 
 // ConfigReports returns the same report used by import, for the Models page.
