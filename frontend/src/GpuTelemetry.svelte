@@ -5,7 +5,7 @@
   import type { Sample } from '../bindings/github.com/packstring/packstring/internal/gpu/models';
   import { clockText, gatedLabel, gatedTitle } from './clocks';
 
-  let { sample, name, vendor = '' }: { sample: Sample; name: string; vendor?: string } = $props();
+  let { sample, name, vendor = '', powerLimitW = 0 }: { sample: Sample; name: string; vendor?: string; powerLimitW?: number } = $props();
   const unavailable = (intel: boolean) => intel ? 'not available' : '–';
 </script>
 
@@ -15,7 +15,8 @@
     <small>Temp</small>
     <span>{sample.tempAvailable ? `${sample.tempC}°C` : unavailable(vendor === 'intel')}{#if sample.hotspotC > 0}<span class="tag" title="Hotspot (junction) temperature: the hottest point on the GPU chip">hotspot {sample.hotspotC.toFixed(0)}°C</span>{/if}</span>
   </div>
-  <div><small>Power</small><span>{sample.powerAvailable ? `${sample.powerW.toFixed(0)} W` : unavailable(vendor === 'intel')}</span></div>
+  {#if sample.powerAvailable}<div><small>Power</small><span>{sample.powerW.toFixed(0)}{powerLimitW > 0 ? ` / ${powerLimitW.toFixed(0)}` : ''} W</span></div>{/if}
+  {#if sample.fanAvailable || sample.fanRPMAvailable}<div><small>Fan</small><span>{sample.fanRPMAvailable ? `${sample.fanRPM} RPM` : `${sample.fanPercent.toFixed(0)}%`}</span></div>{/if}
   <div title="GPU core / memory clock">
     <small>Clocks</small>
     <span>{#if sample.clocksAvailable}{@const label = gatedLabel(sample.gpuClockMHz, sample.memoryClockMHz)}{clockText(sample.gpuClockMHz, sample.memoryClockMHz)}{#if label}<span class="tag" title={gatedTitle}>{label}</span>{/if}{:else}–{/if}</span>

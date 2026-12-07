@@ -89,3 +89,17 @@ func TestParseSampleDecimalTemperature(t *testing.T) {
 		t.Fatalf("parsed = %+v", s)
 	}
 }
+
+func TestParseSampleFanSpeed(t *testing.T) {
+	rows, err := parseCSV("0, NVIDIA GeForce RTX 4070 Ti SUPER, 0, 16061, 10, 45, 182.0, 63, 2100, 1200, 00000000:07:00.0\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := parseSample(rows)
+	if err != nil || len(s) != 1 {
+		t.Fatalf("parsed = %+v, err = %v", s, err)
+	}
+	if !s[0].FanAvailable || s[0].FanPercent != 63 || s[0].GPUClockMHz != 2100 {
+		t.Fatalf("fan telemetry = %+v", s[0])
+	}
+}

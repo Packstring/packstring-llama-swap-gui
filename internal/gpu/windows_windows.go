@@ -288,6 +288,12 @@ func mergeVendorSamples(dst []Sample, vendor []Sample) {
 			if src.PowerAvailable {
 				dst[i].PowerW, dst[i].PowerAvailable = src.PowerW, true
 			}
+			if src.FanAvailable {
+				dst[i].FanPercent, dst[i].FanAvailable = src.FanPercent, true
+			}
+			if src.FanRPMAvailable {
+				dst[i].FanRPM, dst[i].FanRPMAvailable = src.FanRPM, true
+			}
 			if src.ClocksAvailable {
 				dst[i].GPUClockMHz, dst[i].MemoryClockMHz, dst[i].ClocksAvailable = src.GPUClockMHz, src.MemoryClockMHz, true
 			}

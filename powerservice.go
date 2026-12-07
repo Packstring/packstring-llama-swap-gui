@@ -149,7 +149,11 @@ func (s *PowerService) Energy(id gpu.Identity) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return client.PowerEnergy(context.Background(), id)
+	// Callers poll this every couple of seconds; a stuck service must not
+	// stall the Performance page.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return client.PowerEnergy(ctx, id)
 }
 
 // ServiceShutdown puts back the stock limit on every GPU Packstring capped,

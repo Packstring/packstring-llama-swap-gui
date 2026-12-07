@@ -33,7 +33,8 @@ Stages 1 to 6 are done, except AMD power limits on Windows. Intel GPU support ([
   - A models library with fit badges.
   - Presets.
 - **Measurements.**
-  - Live performance dashboard.
+  - Live performance dashboard with generation and prompt trends, average tok/W, GPU power against a known limit, and fan telemetry when exposed by the driver.
+  - Optional GPU-only energy usage and electricity cost per million generated tokens from measured counters or integrated measured power samples.
   - Request history.
   - Benchmarking across backends.
   - VRAM calibration.

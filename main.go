@@ -127,6 +127,10 @@ func main() {
 	lanesSvc.models = modelsSvc
 	profilesSvc := NewProfilesService(settings, sup, lanesSvc, modelsSvc)
 	powerSvc := NewPowerService(sup, settings)
+	perfSvc.setGPUService(gpus)
+	perfSvc.setPowerService(powerSvc)
+	perfSvc.setLanesService(lanesSvc)
+	perfSvc.setSettings(settings)
 	lanesSvc.setPowerService(powerSvc)
 	benchSvc := NewBenchService(modelsSvc, lanesSvc)
 	benchSvc.setPowerService(powerSvc)
