@@ -4,14 +4,14 @@
 
 Packstring manages llama-swap and llama.cpp. It doesn't replace them. It isn't a chat, RAG or agent app either: clients such as OpenCode or Open WebUI connect to its API.
 
-Open work is tracked in the [public issues](https://github.com/Packstring/packstring/issues), and the stages are [milestones](https://github.com/Packstring/packstring/milestones). Linked numbers are public issues. "Old #" numbers refer to the maintainer's earlier private tracker and have no public page. Priority labels:
+Open work is tracked in the [public issues](https://github.com/Packstring/packstring-llama-swap-gui/issues), and the stages are [milestones](https://github.com/Packstring/packstring-llama-swap-gui/milestones). Linked numbers are public issues. "Old #" numbers refer to the maintainer's earlier private tracker and have no public page. Priority labels:
 - **P0**: needed before Packstring can replace LM Studio.
 - **P1**: makes it better than the current setup.
 - **P2**: later.
 
 ## Where things stand (2026-12-04)
 
-Stages 1 to 6 are done, except AMD power limits on Windows. Intel GPU support ([#10](https://github.com/Packstring/packstring/issues/10)) is implemented and fixture-tested; its Windows acceptance test ([#13](https://github.com/Packstring/packstring/issues/13)) remains open because this host has no Intel GPU. The latest release is **v0.1.34** (2026-12-04): Scoop and winget installs no longer offer a per-user copy. v0.1.33, the same day, was the first release with Stage 6 and the first published only by the public repo.
+Stages 1 to 6 are done, except AMD power limits on Windows. Intel GPU support ([#10](https://github.com/Packstring/packstring-llama-swap-gui/issues/10)) is implemented and fixture-tested; its Windows acceptance test ([#13](https://github.com/Packstring/packstring-llama-swap-gui/issues/13)) remains open because this host has no Intel GPU. The latest release is **v0.1.34** (2026-12-04): Scoop and winget installs no longer offer a per-user copy. v0.1.33, the same day, was the first release with Stage 6 and the first published only by the public repo.
 
 **Built and tested on the dev machine:**
 - **GPU lanes.**
@@ -56,8 +56,8 @@ Stages 1 to 6 are done, except AMD power limits on Windows. Intel GPU support ([
 - **Install and uninstall.** An in-app per-user install with optional shortcuts, and an uninstall button that removes the copy and shortcuts and keeps settings, builds and models. Also installable with Scoop; winget is in review.
 
 **Not done yet:**
-- Intel GPU hardware acceptance for the implemented SYCL/Vulkan support ([#13](https://github.com/Packstring/packstring/issues/13)); the test is in [`docs/MVP-SPEC.md`](MVP-SPEC.md). Help from anyone with an Intel Arc card is welcome.
-- AMD power limits on Windows, which need an ADLX helper ([#12](https://github.com/Packstring/packstring/issues/12); NVIDIA is done). Help is welcome.
+- Intel GPU hardware acceptance for the implemented SYCL/Vulkan support ([#13](https://github.com/Packstring/packstring-llama-swap-gui/issues/13)); the test is in [`docs/MVP-SPEC.md`](MVP-SPEC.md). Help from anyone with an Intel Arc card is welcome.
+- AMD power limits on Windows, which need an ADLX helper ([#12](https://github.com/Packstring/packstring-llama-swap-gui/issues/12); NVIDIA is done). Help is welcome.
 - Code signing through SignPath Foundation: the [code signing policy](../CODE_SIGNING.md) is published and the application is next; see [Public release](#public-release).
 - winget listing: 0.1.34 is submitted and awaiting review. (Scoop works now through [Packstring/scoop-bucket](https://github.com/Packstring/scoop-bucket).)
 
@@ -118,11 +118,11 @@ Decisions based on measurements, not assumptions.
 |---|---|---|---|
 | #25 | Multiple inference hosts | P2 | Done 2026-12-01 |
 | #26 | Automatic backend selection | P2 | Done 2026-11-25 |
-| #27 | Split-ratio auto-tuning | P2 | Closed 2026-11-25; continued in [#1](https://github.com/Packstring/packstring/issues/1) |
+| #27 | Split-ratio auto-tuning | P2 | Closed 2026-11-25; continued in [#1](https://github.com/Packstring/packstring-llama-swap-gui/issues/1) |
 | #28 | Agent-aware workload scheduling | P2 | Done 2026-11-26 |
 | #29 | Time-based profile scheduling | P2 | Done 2026-11-25 |
 | #30 | Remote administration UI | P2 | Done 2026-12-01 |
-| [#10](https://github.com/Packstring/packstring/issues/10) | Intel GPU support (SYCL and Vulkan builds) | P2 | Implemented; Intel hardware acceptance open in [#13](https://github.com/Packstring/packstring/issues/13) |
+| [#10](https://github.com/Packstring/packstring-llama-swap-gui/issues/10) | Intel GPU support (SYCL and Vulkan builds) | P2 | Implemented; Intel hardware acceptance open in [#13](https://github.com/Packstring/packstring-llama-swap-gui/issues/13) |
 
 **Also shipped outside the milestones:**
 - **Tuning:**
@@ -139,9 +139,9 @@ These are the "Now" items from the must-have research (2026-12-01). The aim is t
 
 | # | Issue | Size | Priority | Status |
 |---|---|---|---|---|
-| [#1](https://github.com/Packstring/packstring/issues/1) (old #172) | Quick auto-tuner with versioned apply and rollback to llama-swap | M | P1 (highest value) | Done 2026-12-01 |
-| [#2](https://github.com/Packstring/packstring/issues/2) | Per-GPU headroom fitter and "will it fit on GPU X" check before load; iGPU excluded by default | S–M | P1 | Done 2026-12-01 |
-| [#3](https://github.com/Packstring/packstring/issues/3) | Companion integration: llama-swap peers in the model catalogue (v276+), `fit` selectors for duplicate local entries and `spillover` to peers (v273+) through the config preview, and llama-swap's GPU gauges on the Performance page (v278+). Profiles aren't emitted: there is no clear pin mapping yet | M | P1 | Done 2026-12-01 |
+| [#1](https://github.com/Packstring/packstring-llama-swap-gui/issues/1) (old #172) | Quick auto-tuner with versioned apply and rollback to llama-swap | M | P1 (highest value) | Done 2026-12-01 |
+| [#2](https://github.com/Packstring/packstring-llama-swap-gui/issues/2) | Per-GPU headroom fitter and "will it fit on GPU X" check before load; iGPU excluded by default | S–M | P1 | Done 2026-12-01 |
+| [#3](https://github.com/Packstring/packstring-llama-swap-gui/issues/3) | Companion integration: llama-swap peers in the model catalogue (v276+), `fit` selectors for duplicate local entries and `spillover` to peers (v273+) through the config preview, and llama-swap's GPU gauges on the Performance page (v278+). Profiles aren't emitted: there is no clear pin mapping yet | M | P1 | Done 2026-12-01 |
 
 Stage 6 continues this work.
 
@@ -157,15 +157,15 @@ These are the "Next" items from the same research. They build on Stage 5 and shi
 
 | # | Issue | Size | Priority | Status |
 |---|---|---|---|---|
-| [#4](https://github.com/Packstring/packstring/issues/4) | Deep tuner: screening, grid search, speculative decoding and KV knobs, workload replay from request history, KLD/needle/tool-call gate, soak, router-mode INI export | L | P2 (high value) | Done 2026-12-02 |
-| [#5](https://github.com/Packstring/packstring/issues/5) | Power profiles: NVML caps (Windows and Linux agent), ADLX on AMD, energy-counter scoring, watchdog revert | M | P2 (high value: 16–45% more tok/W) | NVIDIA done 2026-12-01; AMD (ADLX) open in [#12](https://github.com/Packstring/packstring/issues/12) |
-| [#6](https://github.com/Packstring/packstring/issues/6) | Backend A/B per lane (Vulkan vs ROCm vs CUDA), build pinning per model, re-validation on build change | M | P2 (high value) | Done 2026-12-01 |
-| [#7](https://github.com/Packstring/packstring/issues/7) | Per-model chat-template override with a tool-call test; one-click "Gaming mode" | S | P2 (medium–high) | Done 2026-12-01 |
-| [#8](https://github.com/Packstring/packstring/issues/8) | Per-key usage accounting and quotas on the LAN API | M | P2 (medium) | Done 2026-12-01 |
+| [#4](https://github.com/Packstring/packstring-llama-swap-gui/issues/4) | Deep tuner: screening, grid search, speculative decoding and KV knobs, workload replay from request history, KLD/needle/tool-call gate, soak, router-mode INI export | L | P2 (high value) | Done 2026-12-02 |
+| [#5](https://github.com/Packstring/packstring-llama-swap-gui/issues/5) | Power profiles: NVML caps (Windows and Linux agent), ADLX on AMD, energy-counter scoring, watchdog revert | M | P2 (high value: 16–45% more tok/W) | NVIDIA done 2026-12-01; AMD (ADLX) open in [#12](https://github.com/Packstring/packstring-llama-swap-gui/issues/12) |
+| [#6](https://github.com/Packstring/packstring-llama-swap-gui/issues/6) | Backend A/B per lane (Vulkan vs ROCm vs CUDA), build pinning per model, re-validation on build change | M | P2 (high value) | Done 2026-12-01 |
+| [#7](https://github.com/Packstring/packstring-llama-swap-gui/issues/7) | Per-model chat-template override with a tool-call test; one-click "Gaming mode" | S | P2 (medium–high) | Done 2026-12-01 |
+| [#8](https://github.com/Packstring/packstring-llama-swap-gui/issues/8) | Per-key usage accounting and quotas on the LAN API | M | P2 (medium) | Done 2026-12-01 |
 
 ## Public release
 
-The maintainer's private repo stays the working repo. `main` and the `v*` tags mirror automatically to the public repo, [Packstring/packstring](https://github.com/Packstring/packstring).
+The maintainer's private repo stays the working repo. `main` and the `v*` tags mirror automatically to the public repo, [Packstring/packstring-llama-swap-gui](https://github.com/Packstring/packstring-llama-swap-gui).
 
 | Old # | Issue | Status |
 |---|---|---|

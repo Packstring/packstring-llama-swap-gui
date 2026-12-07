@@ -1,6 +1,6 @@
 name: Mirror to public
 
-# Pushes main and v* tags to the public repo, Packstring/packstring.
+# Pushes main and v* tags to the public repo, Packstring/packstring-llama-swap-gui.
 # The push never forces: if public main has diverged, this job fails rather
 # than overwrite it. Other branches are never pushed, and PRs never run this.
 on:
@@ -38,9 +38,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Push main and tags to Packstring/packstring
+      - name: Push main and tags to Packstring/packstring-llama-swap-gui
         env:
-          # Write-access deploy key for Packstring/packstring only.
+          # Write-access deploy key for Packstring/packstring-llama-swap-gui only.
           MIRROR_KEY: ${{ secrets.PUBLIC_MIRROR_KEY }}
         run: |
           if (-not $env:MIRROR_KEY) { throw 'PUBLIC_MIRROR_KEY secret is not set' }
@@ -59,7 +59,7 @@ jobs:
             $k = $key -replace '\\', '/'
             $h = $hosts -replace '\\', '/'
             $env:GIT_SSH_COMMAND = "ssh -i '$k' -o IdentitiesOnly=yes -o UserKnownHostsFile='$h' -o StrictHostKeyChecking=yes"
-            $public = 'git@github.com:Packstring/packstring.git'
+            $public = 'git@github.com:Packstring/packstring-llama-swap-gui.git'
 
             # No --force anywhere: a diverged main or a moved tag fails the job.
             git push $public 'refs/remotes/origin/main:refs/heads/main'

@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	repositoryURL = "https://github.com/Packstring/packstring"
+	repositoryURL = "https://github.com/Packstring/packstring-llama-swap-gui"
 	pitch         = "Run a different model on each GPU, including mixed NVIDIA and AMD cards, from one Windows app on top of llama-swap."
 )
 

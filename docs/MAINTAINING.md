@@ -6,11 +6,13 @@ This is for maintainers. Contributors should read [CONTRIBUTING.md](../CONTRIBUT
 
 | | Private working repo | Public repo |
 |---|---|---|
-| Where | `fredheathcote007/packstring` | [`Packstring/packstring`](https://github.com/Packstring/packstring) |
+| Where | `fredheathcote007/packstring` | [`Packstring/packstring-llama-swap-gui`](https://github.com/Packstring/packstring-llama-swap-gui) |
 | Role | Day-to-day work: branches, PRs, release tags | Read-only mirror, releases, community issues and PRs |
 | CI runner | Self-hosted (`RUNNER=self-hosted` repo variable) | GitHub's `windows-latest` (variable unset) |
 | Automated review | Gemini Code Assist | None; maintainers review with `/code-review` |
 | Who writes `main` and tags | Maintainers, through merged PRs | Only the mirror's deploy key (rulesets block everyone else) |
+
+The public repository was renamed from `Packstring/packstring` on 2026-12-07; GitHub redirects the old URLs.
 
 **The mirror.** `.github/workflows/mirror.yml` runs in the private repo on every push to `main` and every `v*` tag.
 - It pushes `main` and all `v*` tags to the public repo with the write deploy key stored in the `PUBLIC_MIRROR_KEY` secret.
@@ -25,7 +27,7 @@ This is for maintainers. Contributors should read [CONTRIBUTING.md](../CONTRIBUT
 - **The private repo keeps maintainer-only issues:** release checklists, runner and secret setup, anything that names machines or addresses.
 - **The two repos number issues separately.** Public #5 and private #5 are different issues, and every commit on `main` is mirrored to the public repo. So:
   - **In commit messages, never write a bare `#N`**, and never `Fixes #N`. Mirrored to the public repo, it would link (or close) the public issue with that number. Put issue links in the PR description instead; it isn't mirrored.
-  - **To close a public issue from a private PR,** write `Fixes Packstring/packstring#N` in the PR description. If it doesn't close when the PR merges, close it by hand with a link to the release.
+  - **To close a public issue from a private PR,** write `Fixes Packstring/packstring-llama-swap-gui#N` in the PR description. If it doesn't close when the PR merges, close it by hand with a link to the release.
   - **Keep issue numbers out of private PR titles.** The merge commit's message includes the title, and that message is mirrored.
   - Merge commits always say `Merge pull request #N` with the private PR number. These only add a "mentioned" note to a public issue with the same number; they never close it.
 
@@ -42,7 +44,7 @@ This is for maintainers. Contributors should read [CONTRIBUTING.md](../CONTRIBUT
 3. **Let public CI run.** First-time contributors' workflows wait for approval: the public repo requires approval for all outside contributors. Approve only after reading the diff. Public CI runs on GitHub's runners, never on the self-hosted one.
 4. **Bring the exact reviewed commits into private.**
    ```powershell
-   git fetch https://github.com/Packstring/packstring.git refs/pull/<N>/head:refs/heads/community/pr-<N>
+   git fetch https://github.com/Packstring/packstring-llama-swap-gui.git refs/pull/<N>/head:refs/heads/community/pr-<N>
    git log --format='%H %an %s' origin/main..community/pr-<N>   # check it matches what you reviewed
    git push origin community/pr-<N>
    ```
@@ -84,7 +86,7 @@ go run ./internal/cmd/package-manifests -version 0.1.34 `
 
 The winget files are under `dist/package-manifests/manifests/p/Packstring/Packstring/0.1.34/` and use manifest schema 1.28, which the winget-pkgs PR template asks for. A winget submission is a pull request to [`microsoft/winget-pkgs`](https://github.com/microsoft/winget-pkgs) from the maintainer's fork; the maintainer opens it by hand. Before submitting, run `winget validate --manifest <that directory>` and fix any warnings. The first pull request also needs the maintainer to sign Microsoft's CLA when the bot asks.
 
-The first submission is microsoft/winget-pkgs#496660. It was opened for 0.1.33 and moved to 0.1.34 before anyone reviewed it. Each later release needs its own manifest directory and pull request. The generator needs the zip; to avoid downloading it, copy the previous version's directory and take the hash from `gh api repos/Packstring/packstring/releases/tags/vX.Y.Z --jq '.assets[].digest'`.
+The first submission is microsoft/winget-pkgs#496660. It was opened for 0.1.33 and moved to 0.1.34 before anyone reviewed it. Each later release needs its own manifest directory and pull request. The generator needs the zip; to avoid downloading it, copy the previous version's directory and take the hash from `gh api repos/Packstring/packstring-llama-swap-gui/releases/tags/vX.Y.Z --jq '.assets[].digest'`.
 
 **Scoop** installs from the [`Packstring/scoop-bucket`](https://github.com/Packstring/scoop-bucket) repository (created 2026-12-04 from Scoop's `BucketTemplate`, starting at 0.1.33). Its Excavator workflow checks for a new release every 4 hours and commits the new version and hash to `bucket/packstring.json` by itself, so releases need no Scoop step. The generator's `packstring.json` has the same shape. Use it only to rebuild the manifest by hand, for example after a hash-mismatch issue. The bucket's default branch is `master`, and its CI runs Scoop's manifest tests on every push.
 
@@ -114,7 +116,7 @@ Config changes from the GUI must continue to go through the config preview and `
 
 ## Repo metadata
 
-Use these values for the public [`Packstring/packstring`](https://github.com/Packstring/packstring) repository:
+Use these values for the public [`Packstring/packstring-llama-swap-gui`](https://github.com/Packstring/packstring-llama-swap-gui) repository:
 
 - **Description:** Windows GUI for llama-swap and llama.cpp: run a different model on each GPU, including mixed NVIDIA, AMD and Intel cards.
 - **Website:** leave empty until there is a docs site.
