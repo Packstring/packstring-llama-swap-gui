@@ -46,6 +46,19 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestParseLogVerbosityAliases(t *testing.T) {
+	for _, raw := range []string{
+		`llama-server --model m.gguf -lv 3`,
+		`llama-server --model m.gguf --verbosity=4`,
+		`llama-server --model m.gguf --log-verbosity 5`,
+	} {
+		c := Parse(raw)
+		if !c.HasLogVerbosity || c.LogVerbosity < 3 {
+			t.Errorf("Parse(%q) = %+v", raw, c)
+		}
+	}
+}
+
 // The dev machine: 4070 Ti S, 7900 XTX, iGPU (DXGI order), and a Vulkan
 // build that numbers them 7900 XTX = 0, iGPU = 1, 4070 = 2.
 func devInput(models ...configstore.ModelSummary) Input {

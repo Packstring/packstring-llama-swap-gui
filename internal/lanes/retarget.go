@@ -11,6 +11,9 @@ import (
 // change it without changing what the macro means for other models.
 var ErrMacroDevice = errors.New("--device comes from a macro; change it in the Config tab")
 
+// ErrMacroLogVerbosity means the verbosity is controlled outside this model.
+var ErrMacroLogVerbosity = errors.New("log verbosity comes from a macro; change it in the Config tab")
+
 type span struct{ start, end int } // byte offsets of one argument in the raw cmd
 
 // spans splits cmd like Split does, but returns where each argument is,
@@ -298,6 +301,79 @@ func RetargetDevices(raw string, devices []string, newBinary string) (string, er
 		return "", errors.New("empty cmd")
 	}
 	return out[:sp[0].start] + quoteIfNeeded(newBinary) + out[sp[0].end:], nil
+}
+
+// RewriteLogVerbosity enables the load-time memory lines without disturbing
+// the user's command layout. Existing lower values are raised in place.
+func RewriteLogVerbosity(raw string, minimum int) (string, error) {
+	sp := spans(raw)
+	if len(sp) == 0 {
+		return "", errors.New("empty cmd")
+	}
+	if minimum < 0 {
+		return "", errors.New("log verbosity must not be negative")
+	}
+	type edit struct {
+		start, end int
+		text       string
+	}
+	var edits []edit
+	found := false
+	for i := 1; i < len(sp); i++ {
+		tok := raw[sp[i].start:sp[i].end]
+		flag, old, eq := strings.Cut(tok, "=")
+		if flag == "-v" || flag == "--verbose" || flag == "--log-verbose" {
+			// Already logs everything; a later -lv would lower it.
+			found = true
+			continue
+		}
+		if flag != "-lv" && flag != "--verbosity" && flag != "--log-verbosity" {
+			continue
+		}
+		found = true
+		if eq {
+			if strings.Contains(old, "${") {
+				return "", ErrMacroLogVerbosity
+			}
+			value, err := strconv.Atoi(unquote(old))
+			if err == nil && value >= minimum {
+				continue
+			}
+			edits = append(edits, edit{sp[i].start, sp[i].end, flag + "=" + strconv.Itoa(minimum)})
+			continue
+		}
+		if i+1 < len(sp) {
+			valueRaw := raw[sp[i+1].start:sp[i+1].end]
+			if strings.Contains(valueRaw, "${") {
+				return "", ErrMacroLogVerbosity
+			}
+			value, err := strconv.Atoi(unquote(valueRaw))
+			if err == nil {
+				if value < minimum {
+					edits = append(edits, edit{sp[i+1].start, sp[i+1].end, quoteLikeValue(strconv.Itoa(minimum), valueRaw)})
+				}
+				i++
+				continue
+			}
+			if !strings.HasPrefix(valueRaw, "-") {
+				edits = append(edits, edit{sp[i+1].start, sp[i+1].end, strconv.Itoa(minimum)})
+				i++
+				continue
+			}
+		}
+		// A bare verbosity flag is invalid, so make it a valid minimum level.
+		edits = append(edits, edit{sp[i].end, sp[i].end, " " + strconv.Itoa(minimum)})
+	}
+	if !found {
+		insert := sp[len(sp)-1].end
+		edits = append(edits, edit{insert, insert, " -lv " + strconv.Itoa(minimum)})
+	}
+	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
+	out := raw
+	for _, e := range edits {
+		out = out[:e.start] + e.text + out[e.end:]
+	}
+	return out, nil
 }
 
 // Rewrite replaces tuneable llama-server options in a raw command. It edits

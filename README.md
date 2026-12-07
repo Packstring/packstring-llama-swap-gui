@@ -18,6 +18,8 @@ Packstring does not replace llama-swap. It is not a chat app. Use a client such 
 - ROCm builds may need AMD's HIP SDK. Packstring adds its runtime folder to the model's PATH when it finds the SDK.
 - SYCL builds may need Intel's oneAPI Base Toolkit. Packstring finds `ONEAPI_ROOT` or the default `%ProgramFiles(x86)%\Intel\oneAPI` install and adds its runtime folders to the model's PATH. The Intel graphics driver still provides the Level Zero loader.
 - Estimates VRAM use, recommends placements, benchmarks backends, and provides per-model tuning.
+- Shows what a loaded model actually used on each GPU: weights, KV cache, compute buffers, draft or vision buffers, host RAM, and the pre-load estimate beside the measured total.
+- The memory breakdown comes from `llama-server`'s own load log at log level 4. Existing models stay unchanged; their lane card can preview a `-lv 4` change for the next load (about 250 extra log lines), while newly added models use it by default.
 - Shows generation and prompt speed trends, average tok/W, GPU power against a known limit where available, and fan telemetry where the driver reports it.
 - Optionally shows measured GPU-only energy and electricity cost over the selected window; it never estimates whole-system power.
 - Offers explicit NVIDIA power profiles and a power sweep with tok/s and tok/W scoring. The service restores stock limits after a sweep, crash, driver reset or exit; AMD Windows limits need an ADLX helper that isn't written yet ([#12](https://github.com/Packstring/packstring-llama-swap-gui/issues/12)).

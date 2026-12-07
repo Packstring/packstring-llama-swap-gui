@@ -1403,6 +1403,13 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 			return p
 		}
 	}
+	// Packstring-created models emit the load verbosity needed for the memory
+	// breakdown. Existing models are changed only through their preview action.
+	p.Cmd, err = lanes.RewriteLogVerbosity(p.Cmd, 4)
+	if err != nil {
+		issue("error", "log verbosity: "+err.Error())
+		return p
+	}
 	// Presets may change the resource-affecting settings that the form also
 	// exposes, so estimate from the final command rather than stale form fields.
 	effective := lanes.Parse(p.Cmd)

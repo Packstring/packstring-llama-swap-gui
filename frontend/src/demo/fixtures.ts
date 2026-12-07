@@ -35,12 +35,18 @@ export const samples = (): G.Sample[] => [
 const cmd = (model: string, dev: string, ctx: number, extra: Partial<L.Cmd> = {}): L.Cmd => ({
   binary: 'C:\\Packstring\\builds\\b6123-vulkan\\llama-server.exe', args: [], model: `${MODELS}\\${model}`, port: '${PORT}', devices: [dev], splitMode: '', tensorSplit: '', mainGPU: 0, overrideTensor: [],
   ctx, batch: 2048, ubatch: 512, kv: 'q8_0', kvV: 'q8_0', flashAttn: 'on', gpuLayers: 999, cpuMoe: 0, threads: 0, cacheRam: 0, parallel: 2,
-  temp: 0.7, topP: 0.8, repeatPenalty: 1, mmproj: '', chatTemplate: '', chatTemplateFile: '', jinja: false, llamaServer: true, ...extra,
+  temp: 0.7, topP: 0.8, repeatPenalty: 1, logVerbosity: 4, hasLogVerbosity: true, mmproj: '', chatTemplate: '', chatTemplateFile: '', jinja: false, llamaServer: true, ...extra,
 });
 
 const model = (id: string, name: string, file: string, dev: string, gpu: number, state: string, fileMiB: number, est: number, ctx: number, line: number, extra: Partial<L.Model> = {}): L.Model => ({
   id, name, cmd: cmd(file, dev, ctx), backend: 'Vulkan', gpus: [gpu], state, fileMiB, notes: null, deviceWarnings: null, line,
-  loadStage: state === 'ready' ? 'ready' : '', loadStageStartedAt: ago(30), loadStartedAt: ago(40), estimatedMiB: est, measuredMiB: state === 'ready' ? est - 180 : 0, ...extra,
+  loadStage: state === 'ready' ? 'ready' : '', loadStageStartedAt: ago(30), loadStartedAt: ago(40), estimatedMiB: est, measuredMiB: state === 'ready' ? est - 180 : 0,
+  memoryBreakdownNeedsVerbosity: false,
+  memory: state === 'ready' ? {
+    gpus: [{ device: dev, gpu: { name: gpus[gpu].name }, weightsMiB: est - 2360, kvMiB: 1450, computeMiB: 560, draftMiB: 0, visionMiB: 0, otherMiB: 110 }],
+    hostMiB: 60, otherMiB: 0, totalMiB: est - 180, estimatedMiB: est,
+  } : null,
+  ...extra,
 });
 
 export const lanes = (): M.LanesView => ({
@@ -62,7 +68,7 @@ export const lanes = (): M.LanesView => ({
       poolMiB: 16376, plannedMiB: 11900, realFreeMiB: 5136, otherWarn: false,
       others: [{ app: 'Desktop', model: '', detail: 'Windows desktop and browser', pids: null, usedMiB: 860 }],
       models: [
-        model('gemma-3-12b', 'Gemma 3 12B', 'gemma-3-12b-it-Q4_K_M.gguf', 'Vulkan1', 1, 'starting', 7300, 10400, 16384, 30, { loadStage: 'loading-weights' }),
+        model('gemma-3-12b', 'Gemma 3 12B', 'gemma-3-12b-it-Q4_K_M.gguf', 'Vulkan1', 1, 'starting', 7300, 10400, 16384, 30, { loadStage: 'loading-weights', memory: { gpus: [{ device: 'Vulkan1', gpu: { name: gpus[1].name }, weightsMiB: 7200, kvMiB: 0, computeMiB: 0, draftMiB: 0, visionMiB: 0, otherMiB: 0 }], hostMiB: 0, otherMiB: 0, totalMiB: 7200, estimatedMiB: 10400 } }),
         model('devstral-small', 'Devstral Small 24B', 'Devstral-Small-2507-Q4_K_M.gguf', 'Vulkan1', 1, 'stopped', 13600, 15900, 32768, 44),
       ],
     },

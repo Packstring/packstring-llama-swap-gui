@@ -160,3 +160,43 @@ func TestRetargetDevicesPreservesSplitFlagsAndChangesBinary(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestRewriteLogVerbosity(t *testing.T) {
+	cases := []struct {
+		name, raw, want string
+	}{
+		{"adds flag", "llama-server --model m.gguf\n# keep", "llama-server --model m.gguf -lv 4\n# keep"},
+		{"raises short form", "llama-server --model m.gguf -lv 3", "llama-server --model m.gguf -lv 4"},
+		{"keeps higher long form", "llama-server --model m.gguf --log-verbosity=5", "llama-server --model m.gguf --log-verbosity=5"},
+		{"raises equals", "llama-server --model m.gguf --verbosity=2", "llama-server --model m.gguf --verbosity=4"},
+		{"keeps layout", "llama-server\n  --model m.gguf\n  --verbosity 1\n", "llama-server\n  --model m.gguf\n  --verbosity 4\n"},
+		{"refuses macro value", "llama-server --model m.gguf --verbosity ${LEVEL}", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := RewriteLogVerbosity(tc.raw, 4)
+			if tc.want == "" {
+				if !errors.Is(err, ErrMacroLogVerbosity) {
+					t.Fatalf("err = %v, want %v", err, ErrMacroLogVerbosity)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("got %q (%v), want %q", got, err, tc.want)
+			}
+			parsed := Parse(got)
+			if !parsed.HasLogVerbosity || parsed.LogVerbosity < 4 {
+				t.Fatalf("reparsed command = %+v", parsed)
+			}
+		})
+	}
+}
+
+func TestRewriteLogVerbosityKeepsVerbose(t *testing.T) {
+	for _, raw := range []string{"llama-server -m a.gguf -v", "llama-server --verbose -m a.gguf", "llama-server -m a.gguf --log-verbose"} {
+		got, err := RewriteLogVerbosity(raw, 4)
+		if err != nil || got != raw {
+			t.Fatalf("%q -> %q, %v; want unchanged", raw, got, err)
+		}
+	}
+}

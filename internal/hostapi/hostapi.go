@@ -129,15 +129,37 @@ type GPURef struct {
 }
 
 type LaneModel struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	GPUIDs       []string `json:"gpuIds"`
-	Backend      string   `json:"backend"`
-	State        string   `json:"state"`
-	Notes        []string `json:"notes"`
-	LoadStage    string   `json:"loadStage"`
-	EstimatedMiB int      `json:"estimatedMiB"`
-	MeasuredMiB  int      `json:"measuredMiB"`
+	ID           string           `json:"id"`
+	Name         string           `json:"name"`
+	GPUIDs       []string         `json:"gpuIds"`
+	Backend      string           `json:"backend"`
+	State        string           `json:"state"`
+	Notes        []string         `json:"notes"`
+	LoadStage    string           `json:"loadStage"`
+	EstimatedMiB int              `json:"estimatedMiB"`
+	MeasuredMiB  int              `json:"measuredMiB"`
+	Memory       *MemoryBreakdown `json:"memory,omitempty"`
+}
+
+// MemoryBreakdown is the last load-time buffer breakdown, when the host has
+// seen enough llama-server output to identify one.
+type MemoryBreakdown struct {
+	GPUs         []MemoryGPU `json:"gpus,omitempty"`
+	HostMiB      int         `json:"hostMiB,omitempty"`
+	OtherMiB     int         `json:"otherMiB,omitempty"`
+	TotalMiB     int         `json:"totalMiB,omitempty"`
+	EstimatedMiB int         `json:"estimatedMiB,omitempty"`
+}
+
+type MemoryGPU struct {
+	Device     string `json:"device"`
+	GPU        GPURef `json:"gpu"`
+	WeightsMiB int    `json:"weightsMiB,omitempty"`
+	KVMiB      int    `json:"kvMiB,omitempty"`
+	ComputeMiB int    `json:"computeMiB,omitempty"`
+	DraftMiB   int    `json:"draftMiB,omitempty"`
+	VisionMiB  int    `json:"visionMiB,omitempty"`
+	OtherMiB   int    `json:"otherMiB,omitempty"`
 }
 
 type Models struct {

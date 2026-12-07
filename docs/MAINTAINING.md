@@ -103,7 +103,7 @@ The top-level Go services expose the Wails API. The Svelte 5 + TypeScript UI is 
 | Package | Responsibility |
 | --- | --- |
 | `lanes`, `placement`, `devices`, `gpu` | GPU lanes, model placement, device discovery, and stable GPU identity. |
-| `configstore`, `capacity`, `estimator`, `calibration` | Previewed config edits, llama-swap capacity pools, VRAM estimates, and measured corrections. |
+| `configstore`, `capacity`, `estimator`, `calibration`, `membreak` | Previewed config edits, llama-swap capacity pools, VRAM estimates, measured corrections, and pure parsing of `llama-server`'s level-4 load memory log (including host RAM). |
 | `builds`, `library`, `flags` | Official llama.cpp downloads, backend discovery, and llama-server flag checks. |
 | `supervisor`, `service`, `langateway` | Child-process mode, the optional Windows service, and the restricted LAN inference gateway. |
 | `logstore`, `diagnose`, `history`, `diagbundle` | Persistent logs, failure explanations, request history, and redacted diagnostics. |

@@ -496,7 +496,31 @@ func laneModel(model lanes.Model, byIndex map[int]string) hostapi.LaneModel {
 		}
 	}
 	return hostapi.LaneModel{ID: model.ID, Name: model.Name, GPUIDs: ids, Backend: model.Backend, State: model.State,
-		Notes: append([]string(nil), model.Notes...), LoadStage: model.LoadStage, EstimatedMiB: model.EstimatedMiB, MeasuredMiB: model.MeasuredMiB}
+		Notes: append([]string(nil), model.Notes...), LoadStage: model.LoadStage, EstimatedMiB: model.EstimatedMiB, MeasuredMiB: model.MeasuredMiB, Memory: memoryBreakdown(model.Memory)}
+}
+
+func memoryBreakdown(in *lanes.MemoryBreakdown) *hostapi.MemoryBreakdown {
+	if in == nil {
+		return nil
+	}
+	out := &hostapi.MemoryBreakdown{HostMiB: in.HostMiB, OtherMiB: in.OtherMiB, TotalMiB: in.TotalMiB, EstimatedMiB: in.EstimatedMiB}
+	for _, item := range in.GPUs {
+		out.GPUs = append(out.GPUs, hostapi.MemoryGPU{Device: item.Device,
+			GPU: hostapi.GPURef{ID: identityID(item.GPU), Name: item.GPU.Name}, WeightsMiB: item.WeightsMiB,
+			KVMiB: item.KVMiB, ComputeMiB: item.ComputeMiB, DraftMiB: item.DraftMiB,
+			VisionMiB: item.VisionMiB, OtherMiB: item.OtherMiB})
+	}
+	return out
+}
+
+func identityID(identity gpu.Identity) string {
+	if identity.UUID != "" {
+		return "uuid:" + strings.ToLower(identity.UUID)
+	}
+	if identity.PCI != "" {
+		return "pci:" + strings.ToLower(identity.PCI)
+	}
+	return "name:" + strings.ToLower(strings.TrimSpace(identity.Name))
 }
 
 func adapterID(item gpu.GPU) string {

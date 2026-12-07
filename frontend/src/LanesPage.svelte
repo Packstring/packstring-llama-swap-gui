@@ -203,7 +203,7 @@
   let moving = $state<string | null>(null);
   let moveNote = $state('');
   let savingPreview = $state(false);
-  let pendingPreview = $state<{ kind: 'move' | 'remove' | 'fix'; id: string; gpu: number | null; preview: ConfigPreview } | null>(null);
+  let pendingPreview = $state<{ kind: 'move' | 'remove' | 'fix' | 'memory'; id: string; gpu: number | null; preview: ConfigPreview } | null>(null);
   let tuningModelID = $state<string | null>(null);
   let comparingModelID = $state<string | null>(null);
   let compareStatus = $state<BackendCompareStatus | null>(null);
@@ -436,6 +436,19 @@
     }
   }
 
+  async function previewMemoryBreakdown(m: Model) {
+    busy[m.id] = true;
+    actionError = '';
+    try {
+      const preview = await ModelsService.PreviewMemoryBreakdown(m.id);
+      pendingPreview = { kind: 'memory', id: m.id, gpu: null, preview };
+    } catch (e) {
+      actionError = `${m.id}: ${e}`;
+    } finally {
+      busy[m.id] = false;
+    }
+  }
+
   // ---- removing a model from config.yaml ----------------------------------
   let confirmRemove = $state<string | null>(null);
   let removing = $state<string | null>(null);
@@ -459,7 +472,7 @@
     if (!pending) return;
     savingPreview = true;
     try {
-      const what = pending.kind === 'move' ? `Moving ${pending.id}` : pending.kind === 'fix' ? `Fixing GPU device names for ${pending.id}` : `Removing ${pending.id}`;
+      const what = pending.kind === 'move' ? `Moving ${pending.id}` : pending.kind === 'fix' ? `Fixing GPU device names for ${pending.id}` : pending.kind === 'memory' ? `Turning on memory breakdown for ${pending.id}` : `Removing ${pending.id}`;
       if (!(await guardSave(what))) return;
       if (pending.kind === 'move') {
         const r = await ModelsService.SaveMove(pending.id, pending.gpu!, pending.preview);
@@ -468,6 +481,10 @@
       } else if (pending.kind === 'fix') {
         const r = await ModelsService.SaveFixDevice(pending.id, pending.preview);
         if (r.moved) moveNote = `${pending.id}: ${(r.notes ?? []).join('; ')}`;
+        else actionError = `${pending.id}: ${r.error}`;
+      } else if (pending.kind === 'memory') {
+        const r = await ModelsService.SaveMemoryBreakdown(pending.id, pending.preview);
+        if (r.enabled) moveNote = `${pending.id}: memory breakdown will be available after the next load.`;
         else actionError = `${pending.id}: ${r.error}`;
       } else {
         const r = await ModelsService.SaveRemove(pending.id, pending.preview);
@@ -518,6 +535,19 @@
   ]);
 
   const calibrationDelta = (m: Model) => m.estimatedMiB ? Math.abs(m.measuredMiB - m.estimatedMiB) / m.estimatedMiB : 0;
+  type MemoryGPU = { device: string; gpu: { name: string }; weightsMiB?: number; kvMiB?: number; computeMiB?: number; draftMiB?: number; visionMiB?: number; otherMiB?: number };
+  type MemoryPart = { key: string; label: string; value: number };
+  const memoryParts = (g: MemoryGPU): MemoryPart[] => [
+    { key: 'weights', label: 'Weights', value: g.weightsMiB ?? 0 },
+    { key: 'kv', label: 'KV', value: g.kvMiB ?? 0 },
+    { key: 'compute', label: 'Compute', value: g.computeMiB ?? 0 },
+    { key: 'draft', label: 'Draft', value: g.draftMiB ?? 0 },
+    { key: 'vision', label: 'Vision', value: g.visionMiB ?? 0 },
+    { key: 'other', label: 'Other', value: g.otherMiB ?? 0 },
+  ].filter((part) => part.value > 0);
+  const memoryGPUTotal = (g: MemoryGPU) => memoryParts(g).reduce((n, part) => n + part.value, 0);
+  const memoryVRAM = (memory: { gpus?: MemoryGPU[] | null }) => (memory.gpus ?? []).reduce((n, g) => n + memoryGPUTotal(g), 0);
+  const formatMiB = (value: number) => Math.round(value).toLocaleString() + ' MiB';
   const gpuByIndex = $derived(Object.fromEntries((view?.lanes ?? []).map((l) => [l.gpu.index, l.gpu])) as Record<number, GPU>);
   // The GPUs any split model uses, in lane order, for the split box's tags.
   const splitGPUs = $derived.by(() => {
@@ -662,7 +692,47 @@
         </span>
       {/if}
     </div>
-    {#if m.state === 'ready' && m.measuredMiB > 0}
+    {#if m.memoryBreakdownNeedsVerbosity}
+      <div class="memory-breakdown-prompt">
+        <p class="note">Memory breakdown needs llama-server log level 4.</p>
+        <button class="sm" disabled={busy[m.id]} onclick={() => previewMemoryBreakdown(m)}>Turn on memory breakdown</button>
+      </div>
+    {/if}
+    {#if m.memory}
+      <div class="memory-breakdown" aria-label="Measured model memory">
+        <div class="row between memory-summary">
+          <strong>Measured total: {formatMiB(m.memory.totalMiB ?? 0)} <span class="muted">({formatMiB(memoryVRAM(m.memory))} VRAM)</span></strong>
+          <span class="muted small">{(m.memory.estimatedMiB ?? 0) > 0 ? 'Packstring estimate was ' + formatMiB(m.memory.estimatedMiB ?? 0) : 'No pre-load estimate available'}</span>
+        </div>
+        {#each m.memory.gpus ?? [] as memoryGPU (memoryGPU.gpu.name)}
+          {@const parts = memoryParts(memoryGPU)}
+          {@const gpuTotal = memoryGPUTotal(memoryGPU)}
+          <div class="memory-gpu">
+            <div class="row between small"><span>{memoryGPU.gpu.name}</span><span class="muted">{formatMiB(gpuTotal)}</span></div>
+            <div class="memory-bar" role="img" aria-label={memoryGPU.gpu.name + ': ' + parts.map((part) => part.label + ' ' + formatMiB(part.value)).join(', ')}>
+              {#each parts as part}<span class="memory-segment {part.key}" style={'width:' + (part.value / Math.max(gpuTotal, 1)) * 100 + '%'} title={part.label + ': ' + formatMiB(part.value)}></span>{/each}
+            </div>
+            <div class="memory-legend">
+              {#each parts as part}<span class="memory-key {part.key}"><i aria-hidden="true"></i>{part.label} {formatMiB(part.value)}</span>{/each}
+            </div>
+          </div>
+        {/each}
+        {#if (m.memory.hostMiB ?? 0) > 0}<div class="memory-host small"><span>RAM (host)</span><strong>{formatMiB(m.memory.hostMiB ?? 0)}</strong></div>{/if}
+        {#if (m.memory.otherMiB ?? 0) > 0}<div class="memory-host small"><span>Other or unmapped</span><strong>{formatMiB(m.memory.otherMiB ?? 0)}</strong></div>{/if}
+        <details class="memory-details">
+          <summary>Show measured categories</summary>
+          <table class="table small">
+            <thead><tr><th>GPU or RAM</th><th>Weights</th><th>KV</th><th>Compute</th><th>Draft</th><th>Vision</th><th>Other</th></tr></thead>
+            <tbody>
+              {#each m.memory.gpus ?? [] as memoryGPU (memoryGPU.gpu.name)}
+                <tr><td>{memoryGPU.gpu.name}</td><td>{formatMiB(memoryGPU.weightsMiB ?? 0)}</td><td>{formatMiB(memoryGPU.kvMiB ?? 0)}</td><td>{formatMiB(memoryGPU.computeMiB ?? 0)}</td><td>{formatMiB(memoryGPU.draftMiB ?? 0)}</td><td>{formatMiB(memoryGPU.visionMiB ?? 0)}</td><td>{formatMiB(memoryGPU.otherMiB ?? 0)}</td></tr>
+              {/each}
+              {#if (m.memory.hostMiB ?? 0) > 0}<tr><td>RAM (host)</td><td colspan="6">{formatMiB(m.memory.hostMiB ?? 0)}</td></tr>{/if}
+            </tbody>
+          </table>
+        </details>
+      </div>
+    {:else if m.state === 'ready' && m.measuredMiB > 0}
       <p class="small calibration" class:warn={calibrationDelta(m) > 0.1}>
         Uses {gib(m.measuredMiB)} GiB (estimate was {gib(m.estimatedMiB)})
       </p>
@@ -780,7 +850,7 @@
     <ConfigDiff
       original={pendingPreview.preview.current}
       modified={pendingPreview.preview.text}
-      title={pendingPreview.kind === 'move' ? 'Review moved model' : pendingPreview.kind === 'fix' ? 'Review GPU device fix' : 'Review removed model'}
+      title={pendingPreview.kind === 'move' ? 'Review moved model' : pendingPreview.kind === 'fix' ? 'Review GPU device fix' : pendingPreview.kind === 'memory' ? 'Turn on memory breakdown' : 'Review removed model'}
       notes={pendingPreview.preview.notes ?? []}
       warnings={pendingPreview.preview.warnings ?? []}
       busy={savingPreview}
@@ -1075,6 +1145,28 @@
   .load-steps span { height: 4px; border-radius: var(--r-pill); background: var(--border); }
   .load-steps span.done { background: var(--muted); }
   .load-steps span.current { background: var(--accent); }
+
+  .memory-breakdown { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 6px; }
+  .memory-breakdown-prompt { display: grid; gap: 4px; }
+  .memory-summary { gap: var(--sp-2); font-variant-numeric: tabular-nums; }
+  .memory-summary strong { color: var(--text); }
+  .memory-gpu { display: grid; gap: 3px; }
+  .memory-bar { display: flex; height: 10px; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-2); }
+  .memory-segment { min-width: 2px; height: 100%; border-right: 1px solid var(--surface); }
+  .memory-segment.weights, .memory-key.weights i { background: var(--accent); }
+  .memory-segment.kv, .memory-key.kv i { background: var(--ok); }
+  .memory-segment.compute, .memory-key.compute i { background: var(--warn); }
+  .memory-segment.draft, .memory-key.draft i { background: var(--brand-string); }
+  .memory-segment.vision, .memory-key.vision i { background: var(--intel); }
+  .memory-segment.other, .memory-key.other i { background: var(--muted); }
+  .memory-segment.kv, .memory-segment.draft { background-image: repeating-linear-gradient(135deg, rgb(255 255 255 / .28) 0 2px, transparent 2px 5px); }
+  .memory-segment.vision, .memory-segment.other { background-image: repeating-linear-gradient(45deg, rgb(255 255 255 / .24) 0 1px, transparent 1px 4px); }
+  .memory-legend { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+  .memory-key { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .memory-key i { width: 7px; height: 7px; border-radius: 1px; display: inline-block; }
+  .memory-host { display: flex; justify-content: space-between; gap: var(--sp-2); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .memory-details summary { cursor: pointer; color: var(--accent); font-size: var(--fs-sm); }
+  .memory-details table { display: block; overflow-x: auto; white-space: nowrap; }
 
   .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--sp-3); }
   .split { display: grid; gap: var(--sp-1); }
