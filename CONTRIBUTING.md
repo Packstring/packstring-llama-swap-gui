@@ -3,7 +3,7 @@
 Thanks for helping! Packstring is a Windows companion for
 [llama-swap](https://github.com/mostlygeek/llama-swap) and llama.cpp.
 Issues and pull requests go to the public repo,
-[Packstring/packstring](https://github.com/Packstring/packstring).
+[Packstring/packstring-llama-swap-gui](https://github.com/Packstring/packstring-llama-swap-gui).
 
 ## Ground rules
 

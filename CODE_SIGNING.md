@@ -2,14 +2,14 @@
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
 
-**Status:** Packstring is applying to SignPath Foundation. Until the application is approved and signing is set up, releases are unsigned; v0.1.34 and earlier are all unsigned. The [release notes](https://github.com/Packstring/packstring/releases) say whether each release is signed.
+**Status:** Packstring is applying to SignPath Foundation. Until the application is approved and signing is set up, releases are unsigned; v0.1.34 and earlier are all unsigned. The [release notes](https://github.com/Packstring/packstring-llama-swap-gui/releases) say whether each release is signed.
 
 ## What is signed
 
-- `packstring.exe` in the Windows zip, built from this repository's source by the [`release.yml`](.github/workflows/release.yml) workflow on GitHub-hosted runners in [Packstring/packstring](https://github.com/Packstring/packstring).
+- `packstring.exe` in the Windows zip, built from this repository's source by the [`release.yml`](.github/workflows/release.yml) workflow on GitHub-hosted runners in [Packstring/packstring-llama-swap-gui](https://github.com/Packstring/packstring-llama-swap-gui).
 - Nothing else. The Linux agent tarball is not signed. llama-swap, llama.cpp builds, GPU runtimes and models that Packstring downloads come from their own projects, under their own signatures or none.
 
-Each release's files also carry a GitHub build attestation (`gh attestation verify <file> --repo Packstring/packstring`) and a SHA-256 checksum.
+Each release's files also carry a GitHub build attestation (`gh attestation verify <file> --repo Packstring/packstring-llama-swap-gui`) and a SHA-256 checksum.
 
 ## Team roles
 

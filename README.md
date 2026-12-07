@@ -18,7 +18,7 @@ Packstring does not replace llama-swap. It is not a chat app. Use a client such 
 - ROCm builds may need AMD's HIP SDK. Packstring adds its runtime folder to the model's PATH when it finds the SDK.
 - SYCL builds may need Intel's oneAPI Base Toolkit. Packstring finds `ONEAPI_ROOT` or the default `%ProgramFiles(x86)%\Intel\oneAPI` install and adds its runtime folders to the model's PATH. The Intel graphics driver still provides the Level Zero loader.
 - Estimates VRAM use, recommends placements, benchmarks backends, and provides per-model tuning.
-- Offers explicit NVIDIA power profiles and a power sweep with tok/s and tok/W scoring. The service restores stock limits after a sweep, crash, driver reset or exit; AMD Windows limits need an ADLX helper that isn't written yet ([#12](https://github.com/Packstring/packstring/issues/12)).
+- Offers explicit NVIDIA power profiles and a power sweep with tok/s and tok/W scoring. The service restores stock limits after a sweep, crash, driver reset or exit; AMD Windows limits need an ADLX helper that isn't written yet ([#12](https://github.com/Packstring/packstring-llama-swap-gui/issues/12)).
 - Lets each model use its default chat template, a built-in template name, or a `.jinja` file; the model card includes a small tool-call test.
 - Has one-click Gaming mode: it unloads the remembered local models, holds Packstring gateway requests with a clear `503`, and restores those models when turned off. Direct clients sent straight to llama-swap are not held.
 - Compares the installed Vulkan and vendor backends for a lane with the same settings and a short quality check. It shows skipped builds, and changing to the winner goes through a config preview.
@@ -71,7 +71,7 @@ Packstring does not promise that a particular driver, runtime, llama.cpp build, 
 
 ## Download and install
 
-Download the Windows zip from [Releases](https://github.com/Packstring/packstring/releases). There is no installer yet. You also need a compatible [llama-swap release](https://github.com/mostlygeek/llama-swap/releases).
+Download the Windows zip from [Releases](https://github.com/Packstring/packstring-llama-swap-gui/releases). There is no installer yet. You also need a compatible [llama-swap release](https://github.com/mostlygeek/llama-swap/releases).
 
 Or install it with [Scoop](https://scoop.sh), which checks the download's SHA-256 and adds a Start menu shortcut:
 
@@ -116,7 +116,7 @@ sha256sum -c packstring-agent-*-linux-amd64.tar.gz.sha256
 Releases built in this public repository also carry a build attestation, which proves the file was built here by GitHub Actions. With the [GitHub CLI](https://cli.github.com/):
 
 ```text
-gh attestation verify <file> --repo Packstring/packstring
+gh attestation verify <file> --repo Packstring/packstring-llama-swap-gui
 ```
 
 ### Uninstall
@@ -188,7 +188,7 @@ Gated models require your own Hugging Face token. Packstring stores that token e
 
 Packstring is provided without warranty. See the [Apache-2.0 licence](LICENSE), [NOTICE](NOTICE), and [third-party notices](THIRD_PARTY_NOTICES.md).
 
-Questions belong in [GitHub Discussions](https://github.com/Packstring/packstring/discussions); use [Issues](https://github.com/Packstring/packstring/issues) for bugs and feature requests.
+Questions belong in [GitHub Discussions](https://github.com/Packstring/packstring-llama-swap-gui/discussions); use [Issues](https://github.com/Packstring/packstring-llama-swap-gui/issues) for bugs and feature requests.
 
 Issues are welcome and are answered on a best-effort basis by one maintainer. There is no SLA. Report suspected security issues through [`SECURITY.md`](SECURITY.md), not in a public issue.
 

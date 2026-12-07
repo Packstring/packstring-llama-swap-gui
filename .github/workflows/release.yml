@@ -185,7 +185,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Attest build provenance
-        if: github.repository == 'Packstring/packstring'
+        if: github.repository == 'Packstring/packstring-llama-swap-gui'
         uses: actions/attest-build-provenance@v3
         with:
           subject-path: |
@@ -194,7 +194,7 @@ jobs:
             dist/packstring-agent-${{ steps.metadata.outputs.version }}-linux-amd64.tar.gz
 
       - name: Generate release notes
-        if: github.repository == 'Packstring/packstring'
+        if: github.repository == 'Packstring/packstring-llama-swap-gui'
         env:
           RELEASE_TAG: ${{ steps.metadata.outputs.tag }}
           VERSION: ${{ steps.metadata.outputs.version }}
@@ -221,18 +221,18 @@ jobs:
             '(Get-FileHash .\packstring-' + $env:VERSION + '-windows-amd64.zip -Algorithm SHA256).Hash'
             '```'
             ''
-            'Build provenance can be checked with `gh attestation verify <file> --repo Packstring/packstring`.'
+            'Build provenance can be checked with `gh attestation verify <file> --repo Packstring/packstring-llama-swap-gui`.'
             ''
-            '> **Unsigned build.** Windows SmartScreen may warn "Windows protected your PC"; choose More info, then Run anyway, only if the checksum matches. Code signing through SignPath Foundation is pending: see the [code signing policy](https://github.com/Packstring/packstring/blob/main/CODE_SIGNING.md).'
+            '> **Unsigned build.** Windows SmartScreen may warn "Windows protected your PC"; choose More info, then Run anyway, only if the checksum matches. Code signing through SignPath Foundation is pending: see the [code signing policy](https://github.com/Packstring/packstring-llama-swap-gui/blob/main/CODE_SIGNING.md).'
             ''
-            'Questions: [Discussions](https://github.com/Packstring/packstring/discussions). Bugs: [Issues](https://github.com/Packstring/packstring/issues).'
+            'Questions: [Discussions](https://github.com/Packstring/packstring-llama-swap-gui/discussions). Bugs: [Issues](https://github.com/Packstring/packstring-llama-swap-gui/issues).'
             ''
             '## Changes'
           )
           [IO.File]::WriteAllLines('release-notes.md', @($header + $subjects), [Text.UTF8Encoding]::new($false))
 
       - name: Publish GitHub Release
-        if: github.repository == 'Packstring/packstring'
+        if: github.repository == 'Packstring/packstring-llama-swap-gui'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.metadata.outputs.tag }}

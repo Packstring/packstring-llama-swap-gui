@@ -296,7 +296,7 @@
   const removeFirewallRule = () => firewallAction(() => LANService.RemoveFirewallRule());
 
   async function openReleases() {
-    await ExploreService.OpenLink('https://github.com/Packstring/packstring/releases');
+    await ExploreService.OpenLink('https://github.com/Packstring/packstring-llama-swap-gui/releases');
   }
 </script>
 
