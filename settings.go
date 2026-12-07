@@ -70,6 +70,9 @@ type Settings struct {
 	// DeviceIdentities remembers what each explicit model device meant when it
 	// was placed. The nested keys are model ID, then llama.cpp device name.
 	DeviceIdentities map[string]map[string]gpu.Identity `json:"deviceIdentities,omitempty"`
+	// AdoptedModels is Packstring's local permission to show a hand-written
+	// model in forms. The config command is not changed when this is updated.
+	AdoptedModels map[string]bool `json:"adoptedModels,omitempty"`
 
 	// GPUPreferences is keyed by gpu.IdentityKey, never by the volatile
 	// adapter index. Missing entries use the safe defaults.
@@ -165,6 +168,9 @@ func (st *settingsStore) load() error {
 }
 
 func (st *settingsStore) get() Settings {
+	if st == nil { // services built in tests or before settings load
+		return Settings{}
+	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	return st.s
@@ -184,6 +190,7 @@ func (st *settingsStore) update(fn func(*Settings)) (Settings, error) {
 	s.GPUPreferences = maps.Clone(s.GPUPreferences)
 	s.PowerProfiles = maps.Clone(s.PowerProfiles)
 	s.ModelBuildPins = maps.Clone(s.ModelBuildPins)
+	s.AdoptedModels = maps.Clone(s.AdoptedModels)
 	// Slices of structs share their array too: fn editing LANKeys[i] in place
 	// would race with readers holding an earlier copy.
 	s.LANKeys = slices.Clone(s.LANKeys)

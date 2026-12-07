@@ -114,6 +114,8 @@ The top-level Go services expose the Wails API. The Svelte 5 + TypeScript UI is 
 
 Config changes from the GUI must continue to go through the config preview and `ConfigDiff`. Do not write `config.yaml` directly from a new UI action.
 
+Config import follows the same rule: it reads the selected source, reports schema and model-parse findings, and sends the source text through `ConfigService.Save` only after the user reviews the diff. The source file must never be moved or rewritten. Adoption metadata belongs in Packstring settings, not in llama-swap's YAML, so adopting a model cannot silently alter its command. The first time adoption runs, every model already in `config.yaml` is marked adopted, so upgrading never takes forms away from existing models; only models brought in by a later import start unadopted.
+
 ## Repo metadata
 
 Use these values for the public [`Packstring/packstring-llama-swap-gui`](https://github.com/Packstring/packstring-llama-swap-gui) repository:

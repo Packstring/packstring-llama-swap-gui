@@ -26,6 +26,7 @@ Stages 1 to 6 are done, except AMD power limits on Windows. Intel GPU support ([
   - Crash detection that runs on every page.
 - **Safe LAN API.** It needs keys, gives clear firewall and port errors, schedules models for LAN clients, and keeps per-key usage with optional quotas.
 - **Config.** Snapshots, preview and rollback. Saves no longer cut off requests in flight.
+  - **Config import.** Existing hand-written configs can be copied through a reviewed diff; macros, groups, matrix routing, peers, hooks and raw-only model commands remain intact.
 - **Builds and models.**
   - Official llama.cpp builds for CUDA, ROCm and Vulkan, with automatic backend selection.
   - Explore on Hugging Face, with task and MoE filters.

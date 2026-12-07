@@ -18,6 +18,7 @@ type Cmd struct {
 	Binary           string   `json:"binary"`
 	Args             []string `json:"args"`
 	Model            string   `json:"model"`            // -m / --model
+	Port             string   `json:"port"`             // --port; ${PORT} stays symbolic
 	Devices          []string `json:"devices"`          // --device / -dev, comma-separated
 	SplitMode        string   `json:"splitMode"`        // -sm / --split-mode
 	TensorSplit      string   `json:"tensorSplit"`      // -ts / --tensor-split, as written
@@ -189,6 +190,8 @@ func Parse(cmd string) Cmd {
 			return ""
 		}
 		switch flag {
+		case "--port":
+			c.Port = next()
 		case "-m", "--model":
 			c.Model = next()
 		case "-dev", "--device":

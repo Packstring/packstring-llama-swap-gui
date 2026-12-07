@@ -1607,6 +1607,10 @@ func (m *ModelsService) SaveAdd(p ConfigPreview, load bool) AddResult {
 	}
 	out := AddResult{Saved: true, ID: p.ID, Problems: res.Problems}
 	m.rememberModelFromConfig(p.ID, p.Text)
+	// Packstring-created models are already safe for the placement forms.
+	// Keep the permission in settings so ConfigReports can distinguish them
+	// from hand-written models without adding metadata to llama-swap YAML.
+	_ = m.markModelAdopted(p.ID)
 	logEvent(p.ID, logstore.Info, "Added %s to config.yaml", p.ID)
 	// llama-swap reloads config.yaml and stops every model while doing so;
 	// bring back what was running, plus the new model if asked.

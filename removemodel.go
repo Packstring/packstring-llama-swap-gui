@@ -54,6 +54,7 @@ func (m *ModelsService) SaveRemove(id string, p ConfigPreview) RemoveResult {
 		return fail(msg)
 	}
 	logEvent(id, logstore.Info, "Removed %s from config.yaml (the previous version is in Config → History)", id)
+	_ = m.forgetModelAdopted(id)
 	m.lanes.restoreAfterReload(prev, "")
 	return RemoveResult{Removed: true}
 }
