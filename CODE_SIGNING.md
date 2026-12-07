@@ -2,7 +2,7 @@
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
 
-**Status:** Packstring is applying to SignPath Foundation. Until the application is approved and signing is set up, releases are unsigned; v0.1.34 and earlier are all unsigned. The [release notes](https://github.com/Packstring/packstring-llama-swap-gui/releases) say whether each release is signed.
+**Status:** Packstring is applying to SignPath Foundation. Until the application is approved and signing is set up, releases are unsigned; v0.1.35 and earlier are all unsigned. The [release notes](https://github.com/Packstring/packstring-llama-swap-gui/releases) say whether each release is signed.
 
 ## What is signed
 
