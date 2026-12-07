@@ -29,3 +29,15 @@ func TestCaptureEnergyDoesNotRepeatHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestSameGPUNameDropsVendorWordsOnly(t *testing.T) {
+	if !sameGPUName("NVIDIA GeForce RTX 4070 Ti SUPER", "GeForce RTX 4070 Ti SUPER") {
+		t.Fatal("vendor prefix should be ignored")
+	}
+	if !sameGPUName("AMD Radeon(TM) RX 7900 XTX", "Radeon RX 7900 XTX") {
+		t.Fatal("trademark and vendor should be ignored")
+	}
+	if sameGPUName("AMD Radeon RX 7900 XTX", "AMD Radeon RX 7900 XT") {
+		t.Fatal("different models must not match")
+	}
+}

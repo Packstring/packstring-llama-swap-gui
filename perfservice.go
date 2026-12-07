@@ -378,8 +378,26 @@ func sampleMatchesGPU(physical gpu.GPU, sample gpu.Sample) bool {
 }
 
 func sameGPUName(a, b string) bool {
-	return strings.EqualFold(strings.Join(strings.Fields(strings.NewReplacer("(tm)", "", "(r)", "", "amd ", "", "nvidia ", "", "intel ", "").Replace(a)), " "),
-		strings.Join(strings.Fields(strings.NewReplacer("(tm)", "", "(r)", "", "amd ", "", "nvidia ", "", "intel ", "").Replace(b)), " "))
+	return normalizeGPUName(a) == normalizeGPUName(b)
+}
+
+// normalizeGPUName drops trademark marks and vendor words as whole words, so
+// "NVIDIA GeForce RTX 4070" matches "GeForce RTX 4070" without cutting model
+// names apart.
+func normalizeGPUName(name string) string {
+	name = strings.ToLower(name)
+	for _, token := range []string{"(tm)", "(r)", "®", "™", ","} {
+		name = strings.ReplaceAll(name, token, " ")
+	}
+	var out []string
+	for _, word := range strings.Fields(name) {
+		switch word {
+		case "amd", "nvidia", "intel", "graphics":
+			continue
+		}
+		out = append(out, word)
+	}
+	return strings.Join(out, " ")
 }
 
 type gpuEnergyReading struct {

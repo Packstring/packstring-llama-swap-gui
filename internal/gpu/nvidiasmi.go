@@ -78,16 +78,17 @@ func parseList(rows [][]string) ([]GPU, error) {
 // Sample returns current memory and utilisation readings.
 func (n NvidiaSMI) Sample() ([]Sample, error) {
 	rows, err := n.run("index,name,memory.used,memory.free,utilization.gpu,temperature.gpu,power.draw,fan.speed,clocks.current.graphics,clocks.current.memory,pci.bus_id")
-	if err != nil {
-		return nil, err
-	}
-	// Keep compatibility with older wrappers and test doubles that return an
-	// empty result for an unfamiliar query; fan data is simply unavailable.
-	if len(rows) == 0 {
-		rows, err = n.run("index,name,memory.used,memory.free,utilization.gpu,temperature.gpu,power.draw,clocks.current.graphics,clocks.current.memory,pci.bus_id")
-		if err != nil {
-			return nil, err
+	// Older drivers, wrappers and test doubles may reject fan.speed or return
+	// nothing for it; retry without it so fan data is simply unavailable.
+	if err != nil || len(rows) == 0 {
+		fallback, fallbackErr := n.run("index,name,memory.used,memory.free,utilization.gpu,temperature.gpu,power.draw,clocks.current.graphics,clocks.current.memory,pci.bus_id")
+		if fallbackErr != nil {
+			if err != nil {
+				return nil, err
+			}
+			return nil, fallbackErr
 		}
+		rows = fallback
 	}
 	return parseSample(rows)
 }

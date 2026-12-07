@@ -107,7 +107,13 @@
     (sample?.history ?? []).map((p) => ({ at: String(p.at), value: Number(p[field]) || 0 }));
   const current = (value: number, available = value > 0, suffix = '') => (available ? `${Math.round(value)}${suffix}` : '–');
   const gauge = (value: number) => Math.max(0, Math.min(100, value));
-  const sameName = (a: string, b: string) => a.toLowerCase().replaceAll('(tm)', '').replaceAll('(r)', '').replaceAll('amd ', '').replaceAll('nvidia ', '').replaceAll('intel ', '').replaceAll(' graphics', '').replaceAll(/\s+/g, ' ').trim() === b.toLowerCase().replaceAll('(tm)', '').replaceAll('(r)', '').replaceAll('amd ', '').replaceAll('nvidia ', '').replaceAll('intel ', '').replaceAll(' graphics', '').replaceAll(/\s+/g, ' ').trim();
+  // Vendor words are dropped as whole words so model names are never cut.
+  const normalizeName = (name: string) => name.toLowerCase()
+    .replaceAll('(tm)', ' ').replaceAll('(r)', ' ').replaceAll('®', ' ').replaceAll('™', ' ').replaceAll(',', ' ')
+    .split(/\s+/)
+    .filter((word) => word && !['amd', 'nvidia', 'intel', 'graphics'].includes(word))
+    .join(' ');
+  const sameName = (a: string, b: string) => !!a && !!b && normalizeName(a) === normalizeName(b);
   const sampleFor = (gpu: GPU) => samples.find((sample) =>
     (gpu.luid && sample.luid && gpu.luid.toLowerCase() === sample.luid.toLowerCase()) ||
     (gpu.pciBus > 0 && sample.pciBus === gpu.pciBus) ||
@@ -135,13 +141,14 @@
 {#if powerError}<p class="err" role="alert">{powerError}</p>{/if}
 
 {#if viewEnergy()?.energyAvailable}
+  {@const energy = viewEnergy()!}
   <section class="card energy-card">
-    <div class="card-head"><div><h2>GPU energy</h2><p>Measured GPU-only energy over the {trendWindow === 'one' ? 'last minute' : 'last 15 minutes'}. This excludes the CPU, display and the rest of the system.</p></div><span class="badge accent">{energyLabel(viewEnergy()!)}</span></div>
+    <div class="card-head"><div><h2>GPU energy</h2><p>Measured GPU-only energy over the {trendWindow === 'one' ? 'last minute' : 'last 15 minutes'}. This excludes the CPU, display and the rest of the system.</p></div><span class="badge accent">{energyLabel(energy)}</span></div>
     <div class="metrics energy-metrics">
-      <span><small>Energy used</small>{viewEnergy()!.energyKWh.toFixed(4)} kWh</span>
-      <span><small>Generated tokens</small>{viewEnergy()!.generatedTokens.toLocaleString()}</span>
-      <span><small>Average</small>{efficiency(viewEnergy()!.averageTokensPerWatt)} tok/W</span>
-      {#if viewEnergy()!.currency}<span><small>Electricity cost</small>{cost(viewEnergy()!)}</span>{/if}
+      <span><small>Energy used</small>{energy.energyKWh.toFixed(4)} kWh</span>
+      <span><small>Generated tokens</small>{energy.generatedTokens.toLocaleString()}</span>
+      <span><small>Average</small>{efficiency(energy.averageTokensPerWatt)} tok/W</span>
+      {#if energy.currency}<span><small>Electricity cost</small>{cost(energy)}</span>{/if}
     </div>
   </section>
 {/if}
@@ -295,7 +302,7 @@
     <p class="muted">No GPUs found.</p>
   {:else}
     <div class="gpus">
-      {#each gpus as gpu (gpu.uuid || gpu.pci || gpu.name)}
+      {#each gpus as gpu (gpu.luid || gpu.uuid || gpu.pci || gpu.index)}
         {@const sample = sampleFor(gpu)}
         {@const device = powerDevice(gpu)}
         <div class="gpu">
