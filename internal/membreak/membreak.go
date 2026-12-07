@@ -79,6 +79,8 @@ func New() *Parser {
 func Parse(text string) Breakdown {
 	p := New()
 	sc := bufio.NewScanner(strings.NewReader(text))
+	// -lv 4 logs can carry long prompt or JSON lines; don't stop at 64 KiB.
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
 		p.Consume(sc.Text())
 	}

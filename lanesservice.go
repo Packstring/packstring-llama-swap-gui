@@ -455,8 +455,12 @@ func (s *LanesService) addMemory(v *lanes.View, mapped map[string][]devices.Mapp
 					break
 				}
 			}
+			if !found {
+				out.OtherMiB += n
+				continue
+			}
 			g, physical := byIndex[md.GPU]
-			if !found || md.GPU < 0 || !physical {
+			if md.GPU < 0 || !physical {
 				out.OtherMiB += n
 				continue
 			}
