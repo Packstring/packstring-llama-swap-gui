@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/packstring/packstring/internal/gpu"
 )
@@ -671,14 +672,24 @@ func outputAnchor(text string) string {
 }
 
 func numberedListPeriod(text string, period int) bool {
-	if period+1 >= len(text) || !unicode.IsSpace(rune(text[period+1])) {
+	// Decode runes rather than bytes so multi-byte letters and Unicode spaces
+	// next to the period are read correctly.
+	next, _ := utf8.DecodeRuneInString(text[period+1:])
+	if next == utf8.RuneError || !unicode.IsSpace(next) {
 		return false
 	}
 	start := period - 1
 	for start >= 0 && text[start] >= '0' && text[start] <= '9' {
 		start--
 	}
-	return start == -1 || (start >= 0 && unicode.IsSpace(rune(text[start])))
+	if start == period-1 {
+		return false // no digits before the period
+	}
+	if start == -1 {
+		return true
+	}
+	prev, _ := utf8.DecodeLastRuneInString(text[:start+1])
+	return unicode.IsSpace(prev)
 }
 
 type Runner interface {

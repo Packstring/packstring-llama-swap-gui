@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -298,5 +299,24 @@ func TestHistoryRollbackRejectsBadIndexAndListIsACopy(t *testing.T) {
 	versions[0].PreviousCmd = "mutated"
 	if got := h.List("model")[0].PreviousCmd; got != "old" {
 		t.Fatalf("List exposed mutable history: %q", got)
+	}
+}
+
+func TestNumberedListPeriodHandlesUTF8(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"1. First", true},
+		{"Step 2. Next", true},
+		{"à1. x", false},       // the byte before "1" is part of "à", not a space
+		{"Item 3. next", true}, // em space after the period
+		{"word. next", false},
+		{"x . y", false},
+	} {
+		period := strings.Index(tc.text, ".")
+		if got := numberedListPeriod(tc.text, period); got != tc.want {
+			t.Errorf("%q: got %v, want %v", tc.text, got, tc.want)
+		}
 	}
 }
