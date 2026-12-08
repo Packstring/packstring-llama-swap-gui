@@ -11,7 +11,7 @@ Open work is tracked in the [public issues](https://github.com/Packstring/packst
 
 ## Where things stand (2026-12-07)
 
-Stages 1 to 6 are done, except AMD power limits on Windows. Intel GPU support ([#10](https://github.com/Packstring/packstring-llama-swap-gui/issues/10)) is implemented and fixture-tested; its Windows acceptance test ([#13](https://github.com/Packstring/packstring-llama-swap-gui/issues/13)) remains open because this host has no Intel GPU. The latest release is **v0.1.35** (2026-12-07): Settings → Installation can now uninstall the per-user copy, the exe's file properties carry the real version, and the public repo is now [Packstring/packstring-llama-swap-gui](https://github.com/Packstring/packstring-llama-swap-gui) (old links redirect). v0.1.34 (2026-12-04) stopped offering a per-user copy to Scoop and winget installs. v0.1.33, the same day, was the first release with Stage 6 and the first published only by the public repo.
+Stages 1 to 6 are done, except AMD power limits on Windows. Stage 7 (memory and storage) is planned and under way. Intel GPU support ([#10](https://github.com/Packstring/packstring-llama-swap-gui/issues/10)) is implemented and fixture-tested; its Windows acceptance test ([#13](https://github.com/Packstring/packstring-llama-swap-gui/issues/13)) remains open because this host has no Intel GPU. The latest release is **v0.1.35** (2026-12-07): Settings → Installation can now uninstall the per-user copy, the exe's file properties carry the real version, and the public repo is now [Packstring/packstring-llama-swap-gui](https://github.com/Packstring/packstring-llama-swap-gui) (old links redirect). v0.1.34 (2026-12-04) stopped offering a per-user copy to Scoop and winget installs. v0.1.33, the same day, was the first release with Stage 6 and the first published only by the public repo.
 
 **Built and tested on the dev machine:**
 - **GPU lanes.**
@@ -59,6 +59,7 @@ Stages 1 to 6 are done, except AMD power limits on Windows. Intel GPU support ([
 - **Install and uninstall.** An in-app per-user install with optional shortcuts, and an uninstall button that removes the copy and shortcuts and keeps settings, builds and models. Also installable with Scoop; winget is in review.
 
 **Not done yet:**
+- Stage 7, memory and storage: a system-RAM budget across loaded models, Windows memory checks, models with lookup tables or hybrid attention, and SSD-aware loading ([#14](https://github.com/Packstring/packstring-llama-swap-gui/issues/14) to [#22](https://github.com/Packstring/packstring-llama-swap-gui/issues/22)). See [Stage 7](#stage-7-memory-and-storage-planned).
 - Intel GPU hardware acceptance for the implemented SYCL/Vulkan support ([#13](https://github.com/Packstring/packstring-llama-swap-gui/issues/13)); the test is in [`docs/MVP-SPEC.md`](MVP-SPEC.md). Help from anyone with an Intel Arc card is welcome.
 - AMD power limits on Windows, which need an ADLX helper ([#12](https://github.com/Packstring/packstring-llama-swap-gui/issues/12); NVIDIA is done). Help is welcome.
 - Code signing through SignPath Foundation: the [code signing policy](../CODE_SIGNING.md) is published and the application is next; see [Public release](#public-release).
@@ -165,6 +166,27 @@ These are the "Next" items from the same research. They build on Stage 5 and shi
 | [#6](https://github.com/Packstring/packstring-llama-swap-gui/issues/6) | Backend A/B per lane (Vulkan vs ROCm vs CUDA), build pinning per model, re-validation on build change | M | P2 (high value) | Done 2026-12-01 |
 | [#7](https://github.com/Packstring/packstring-llama-swap-gui/issues/7) | Per-model chat-template override with a tool-call test; one-click "Gaming mode" | S | P2 (medium–high) | Done 2026-12-01 |
 | [#8](https://github.com/Packstring/packstring-llama-swap-gui/issues/8) | Per-key usage accounting and quotas on the LAN API | M | P2 (medium) | Done 2026-12-01 |
+
+## Stage 7: Memory and storage (planned)
+
+Big MoE models keep experts in system RAM, newer models ship tables meant to stay in RAM or on the SSD, and several loaded models share one RAM pool. Packstring budgets VRAM but not RAM, so this stage makes system RAM and the SSD first-class. The research and design are in [`docs/design/memory-and-storage.md`](design/memory-and-storage.md). Start with [#14](https://github.com/Packstring/packstring-llama-swap-gui/issues/14): its measurements set the numbers the others use.
+
+| # | Issue | Size | Priority | Status |
+|---|---|---|---|---|
+| [#14](https://github.com/Packstring/packstring-llama-swap-gui/issues/14) | Measure RAM, commit and SSD behaviour of MoE and lookup-table models on the dev box | S | P1 (first) | Open |
+| [#15](https://github.com/Packstring/packstring-llama-swap-gui/issues/15) | Split the RAM estimate into commit, mapped and shared memory | M | P1 | Open |
+| [#16](https://github.com/Packstring/packstring-llama-swap-gui/issues/16) | Host-RAM capacity pool next to the GPU pools; explicit `--cache-ram` | M | P1 | Open |
+| [#17](https://github.com/Packstring/packstring-llama-swap-gui/issues/17) | Windows memory probes: commit check before launch, per-process measurement after load, sysmem-fallback detection | M | P1 | In progress |
+| [#18](https://github.com/Packstring/packstring-llama-swap-gui/issues/18) | Lookup-table tensors and per-layer KV across model families (Qwen4, Gemma per-layer embeddings, Engram, SSM/linear attention, sliding window) | M–L | P1 | Open |
+| [#19](https://github.com/Packstring/packstring-llama-swap-gui/issues/19) | Flag catalog: `--load-mode`, `--lazy-mode`, `--fit-target`, `-cmoe`, `--moe-cache-mib`, MTP | S–M | P2 | In progress |
+| [#20](https://github.com/Packstring/packstring-llama-swap-gui/issues/20) | Tune `--moe-cache-mib` in the MoE spill regime; prefer single-vendor backends for it | M | P2 | Open |
+| [#21](https://github.com/Packstring/packstring-llama-swap-gui/issues/21) | Load mode per model (`dio` or `mmap`), one load at a time | S–M | P2 | Open |
+| [#22](https://github.com/Packstring/packstring-llama-swap-gui/issues/22) | Storage awareness: drive type, disk writes, Defender and Dev Drive advice, thrash warning | M | P2 | In progress |
+| [#23](https://github.com/Packstring/packstring-llama-swap-gui/issues/23) | Record the Strata decision | S | P2 | Done 2026-12-08 |
+
+## Not planned
+
+- **Strata:** Packstring will not integrate Strata or build a competing engine ([#23](https://github.com/Packstring/packstring-llama-swap-gui/issues/23)). Since v0.2.16 Strata has been its own engine, with its own flags, per-model engines and support for only a few model families. It has no Vulkan support, so it cannot span the XTX and 4070 in one process; it also has no security audit and recommends an elevated scheduled task. Packstring does not download or run third-party installers. Instead, Packstring will tune mainline llama.cpp's `-ncmoe`, `-ot` and `--moe-cache-mib` options ([#20](https://github.com/Packstring/packstring-llama-swap-gui/issues/20)). Users may point a llama-swap entry at an OpenAI-compatible server they installed and started themselves; that counts only as declared capacity. Revisit if Strata gains Vulkan support and a `llama-server`-compatible CLI, an independent test shows it is more than 1.5× faster than tuned mainline on models in use, or mainline's expert cache stalls on Vulkan and ROCm.
 
 ## Public release
 
