@@ -15,6 +15,28 @@ type BackendResult struct {
 	PromptTokS     float64
 	GenerationTokS float64
 	QualityPass    bool
+	MoeCacheMiB    int
+	SingleVendor   bool
+}
+
+// SingleVendorBackend reports whether a backend is native to every selected
+// adapter. Vulkan remains eligible for mixed-vendor splits, but a hot MoE
+// cache is better compared on CUDA, ROCm, or SYCL when that native build is
+// available.
+func SingleVendorBackend(backend string, gpus []gpu.GPU) bool {
+	if len(gpus) == 0 {
+		return false
+	}
+	want := map[string]string{"cuda": "nvidia", "rocm": "amd", "hip": "amd", "sycl": "intel"}[backendKey(backend)]
+	if want == "" {
+		return false
+	}
+	for _, g := range gpus {
+		if !strings.EqualFold(strings.TrimSpace(g.Vendor), want) {
+			return false
+		}
+	}
+	return true
 }
 
 // EligibleBackends returns the backend flavours that can drive every GPU in a
@@ -59,10 +81,30 @@ func EligibleBackends(gpus []gpu.GPU, installed []string) []string {
 // PickBackendWinner chooses only quality-passing results. Generation speed is
 // the primary signal; prompt processing breaks an exact generation tie.
 func PickBackendWinner(results []BackendResult) (BackendResult, bool) {
+	cacheInUse := false
+	for _, result := range results {
+		if result.QualityPass && result.MoeCacheMiB > 0 {
+			cacheInUse = true
+			break
+		}
+	}
+	preferSingleVendor := cacheInUse
+	if preferSingleVendor {
+		preferSingleVendor = false
+		for _, result := range results {
+			if result.QualityPass && result.MoeCacheMiB > 0 && result.SingleVendor {
+				preferSingleVendor = true
+				break
+			}
+		}
+	}
 	var best BackendResult
 	found := false
 	for _, result := range results {
 		if !result.QualityPass || result.GenerationTokS <= 0 || result.PromptTokS <= 0 {
+			continue
+		}
+		if preferSingleVendor && !result.SingleVendor {
 			continue
 		}
 		if !found || result.GenerationTokS > best.GenerationTokS ||

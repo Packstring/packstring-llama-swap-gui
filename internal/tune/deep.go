@@ -26,6 +26,7 @@ const (
 	KnobTensorSplit Knob = "tensor split"
 	KnobMainGPU     Knob = "main GPU"
 	KnobCPUMoE      Knob = "CPU expert layers"
+	KnobMoeCache    Knob = "MoE GPU cache"
 	KnobBatch       Knob = "batch"
 	KnobUBatch      Knob = "ubatch"
 	KnobThreads     Knob = "threads"

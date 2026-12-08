@@ -63,6 +63,8 @@ func (c Cmd) HasCacheRam() bool { return c.present["cacheRam"] }
 // an omitted -ngl from an explicit partial-offload value.
 func (c Cmd) Has(name string) bool { return c.present[name] }
 
+func (c Cmd) HasMoeCache() bool { return c.present["moeCacheMiB"] }
+
 // EnsureCacheRam makes the prompt-cache budget visible in a generated command
 // while leaving a hand-written value untouched.
 func EnsureCacheRam(raw string, mib int) string {

@@ -47,6 +47,18 @@ func TestRewriteQuickCmdCanSelectZeroCacheRAM(t *testing.T) {
 	}
 }
 
+func TestRewriteQuickCmdCanSelectZeroMoeCache(t *testing.T) {
+	raw := `llama-server -m model.gguf --moe-cache-mib 4096`
+	c := lanes.Parse(raw)
+	got, err := rewriteQuickCmd(raw, c, tune.Candidate{MoeCacheSet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got, "--moe-cache-mib 4096") || !strings.Contains(got, "--moe-cache-mib 0") {
+		t.Fatalf("MoE cache was not explicitly reset: %s", got)
+	}
+}
+
 func TestDeepOptionsScreenCacheRAM(t *testing.T) {
 	options := deepOptions(tune.Candidate{}, lanes.Cmd{}, estimator.Result{}, map[string]bool{"--cache-ram": true}, 1, 1024)
 	seen := map[int]bool{}
@@ -59,6 +71,21 @@ func TestDeepOptionsScreenCacheRAM(t *testing.T) {
 	for _, value := range []int{0, 1024, 2048} {
 		if !seen[value] {
 			t.Fatalf("cache-ram candidate %d was not explicit: %v", value, seen)
+		}
+	}
+}
+
+func TestDeepOptionsScreenMoeCacheInSpill(t *testing.T) {
+	options := deepOptions(tune.Candidate{}, lanes.Cmd{}, estimator.Result{ExpertCount: 8}, map[string]bool{"--moe-cache-mib": true}, 1, 0, deepMoeOptions{ExpertBytesMiB: 1000, CacheMaxMiB: 4096, Spill: true})
+	seen := map[int]bool{}
+	for _, option := range options {
+		if option.knob == tune.KnobMoeCache {
+			seen[option.candidate.MoeCacheMiB] = option.candidate.MoeCacheSet
+		}
+	}
+	for _, value := range []int{0, 100, 4096} {
+		if !seen[value] {
+			t.Fatalf("MoE cache candidate %d missing: %v", value, seen)
 		}
 	}
 }
