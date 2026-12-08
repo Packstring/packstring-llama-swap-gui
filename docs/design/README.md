@@ -2,6 +2,7 @@
 
 - [multi-host.md](multi-host.md): managing several inference hosts from one Packstring (#25).
 - [remote-admin.md](remote-admin.md): administering a host from another PC or a phone (#30).
+- [memory-and-storage.md](memory-and-storage.md): system RAM, SSD and MoE offload; the Stage 7 design and the research behind it.
 - [ui.md](ui.md): the desktop UI's design tokens, shared components and navigation.
 
 The first two are approved for implementation, with the decisions and the shared mechanism below.
