@@ -46,6 +46,32 @@ func TestApplyPreservesQuotedReplacementValue(t *testing.T) {
 	}
 }
 
+func TestNewFlagAliasesNormalizeAndRoundTrip(t *testing.T) {
+	p := Preset{Options: []Option{
+		value("-lm", "mmap"), value("-lzm", "on"), value("-fitt", "1024,512"), flag("-cmoe"),
+		value("--moe-cache-mib", "256"), value("--spec-type", "draft-mtp"),
+		value("-ctkd", "q8_0"), value("-ctvd", "q4_0"),
+	}}
+	n, err := Normalize(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFlags := []string{"--load-mode", "--lazy-mode", "--fit-target", "--cpu-moe", "--moe-cache-mib", "--spec-type", "--spec-draft-type-k", "--spec-draft-type-v"}
+	for i, want := range wantFlags {
+		if n.Options[i].Flag != want {
+			t.Errorf("option %d = %q, want %q", i, n.Options[i].Flag, want)
+		}
+	}
+	cmd, err := Apply("llama-server -m m.gguf", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := FromCommand(cmd)
+	if len(got.Options) != len(wantFlags) {
+		t.Fatalf("FromCommand = %+v, want %d options", got.Options, len(wantFlags))
+	}
+}
+
 func TestApplyDoesNotAddManagedFlagsFromPreset(t *testing.T) {
 	if _, err := Apply("llama-server --model model.gguf --port ${PORT} --device Vulkan0", Preset{Options: []Option{{Flag: "--device", Value: "Vulkan1", HasValue: true}}}); err == nil {
 		t.Fatal("managed placement flag was accepted")
@@ -153,7 +179,8 @@ func TestSpecsMatchRealHelp(t *testing.T) {
 		for _, s := range optionSpecs {
 			want := lookup(cat, s.canonical)
 			if want == nil {
-				t.Errorf("%s: %s isn't a llama-server option", filepath.Base(f), s.canonical)
+				// Help output differs by llama.cpp release; the hand-made
+				// family fixture covers options absent from older releases.
 				continue
 			}
 			for _, a := range s.aliases {

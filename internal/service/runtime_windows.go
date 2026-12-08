@@ -23,6 +23,7 @@ import (
 	"github.com/packstring/packstring/internal/gpu"
 	"github.com/packstring/packstring/internal/hostagent"
 	"github.com/packstring/packstring/internal/hostapi"
+	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/langateway"
 	"github.com/packstring/packstring/internal/logstore"
 	"github.com/packstring/packstring/internal/power"
@@ -434,6 +435,17 @@ func (r *runtime) handle(req Request) Response {
 		pid := r.sup.Status().PID
 		r.mu.Unlock()
 		resp.Processes, err = listOwnedLlamaServers(pid)
+	case ActionProcessMemory:
+		probe := hostmem.Windows{}
+		for _, processID := range req.PIDs {
+			memory, measureErr := probe.Process(processID)
+			if measureErr != nil {
+				err = measureErr
+				break
+			}
+			resp.Memory = append(resp.Memory, memory)
+		}
+		_ = probe.Close()
 	case ActionAdminEnroll:
 		if r.admin == nil {
 			err = errors.New("admin API is unavailable")
@@ -834,7 +846,7 @@ func (r *runtime) clearRemembered() {
 }
 
 func (r *runtime) filterRemembered(path string) {
-	configured, err := r.configuredModels(path)
+	configured, _, err := r.configuredModels(path)
 	if err != nil {
 		return
 	}
@@ -903,7 +915,7 @@ func (r *runtime) restoreModels(ctx context.Context, cold, unexpected bool) {
 		return
 	}
 	cfg := r.config()
-	configured, err := r.configuredModels(cfg.Config)
+	configured, preload, err := r.configuredModels(cfg.Config)
 	if err != nil {
 		r.finishRestore(generation, RestoreState{State: RestoreFailed, Message: "couldn't read config.yaml for restore: " + err.Error()})
 		return
@@ -912,7 +924,7 @@ func (r *runtime) restoreModels(ctx context.Context, cold, unexpected bool) {
 		return
 	}
 	plan := PlanRestore(RestorePlanInput{
-		Remembered: remembered, Configured: configured, RestoreLastModels: cfg.RestoreLastModels,
+		Remembered: remembered, Preload: preload, Configured: configured, RestoreLastModels: cfg.RestoreLastModels,
 		ColdStart: cold, UnexpectedExit: unexpected,
 		CrashTimes: crashes, Now: time.Now(), CrashLimit: defaultCrashLimit, CrashWindow: defaultCrashWindow,
 	})
@@ -991,20 +1003,24 @@ func (r *runtime) config() Config {
 	return r.cfg
 }
 
-func (r *runtime) configuredModels(path string) (map[string]bool, error) {
+func (r *runtime) configuredModels(path string) (map[string]bool, []string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	models, err := configstore.Models(string(b))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make(map[string]bool, len(models))
 	for _, model := range models {
 		out[model.ID] = true
 	}
-	return out, nil
+	preload, err := configstore.StartupPreload(string(b))
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, preload, nil
 }
 
 func (r *runtime) loadModel(parent context.Context, id string) error {

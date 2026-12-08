@@ -31,9 +31,18 @@ type Cmd struct {
 	KVV              string   `json:"kvV"`            // -ctv / --cache-type-v
 	FlashAttn        string   `json:"flashAttn"`      // -fa / --flash-attn
 	GPULayers        int      `json:"gpuLayers"`      // -ngl / --n-gpu-layers
+	LoadMode         string   `json:"loadMode"`       // -lm / --load-mode; old mmap flags are normalised
+	LazyMode         string   `json:"lazyMode"`       // -lzm / --lazy-mode
+	FitTarget        string   `json:"fitTarget"`      // -fitt / --fit-target, as written
+	CPUMoEAll        bool     `json:"cpuMoeAll"`      // -cmoe / --cpu-moe
 	CPUMoE           int      `json:"cpuMoe"`         // -ncmoe / --n-cpu-moe
+	MoeCacheMiB      int      `json:"moeCacheMiB"`    // --moe-cache-mib
+	SpecType         string   `json:"specType"`       // --spec-type / --draft-type
+	DraftKV          string   `json:"draftKV"`        // -ctkd / --cache-type-k-draft
+	DraftKVV         string   `json:"draftKVV"`       // -ctvd / --cache-type-v-draft
 	Threads          int      `json:"threads"`        // -t / --threads
 	CacheRam         int      `json:"cacheRam"`       // --cache-ram, MiB of prompt cache
+	SlotSavePath     string   `json:"slotSavePath"`   // --slot-save-path
 	Parallel         int      `json:"parallel"`       // -np / --parallel
 	Temp             float64  `json:"temp"`           // --temp / --temperature
 	TopP             float64  `json:"topP"`           // --top-p
@@ -49,6 +58,21 @@ type Cmd struct {
 }
 
 func (c Cmd) HasCacheRam() bool { return c.present["cacheRam"] }
+
+// Has reports whether Parse saw a managed flag. It lets callers distinguish
+// an omitted -ngl from an explicit partial-offload value.
+func (c Cmd) Has(name string) bool { return c.present[name] }
+
+func (c Cmd) HasMoeCache() bool { return c.present["moeCacheMiB"] }
+
+// EnsureCacheRam makes the prompt-cache budget visible in a generated command
+// while leaving a hand-written value untouched.
+func EnsureCacheRam(raw string, mib int) string {
+	if Parse(raw).HasCacheRam() {
+		return raw
+	}
+	return strings.TrimSpace(raw) + fmt.Sprintf(" --cache-ram %d", max(mib, 0))
+}
 
 // Tuning is the subset of llama-server settings that can be changed from the
 // tune dialog. Strings preserve an omitted value, as well as values such as
@@ -243,15 +267,53 @@ func Parse(cmd string) Cmd {
 		case "-ngl", "--gpu-layers", "--n-gpu-layers":
 			c.GPULayers, _ = strconv.Atoi(next())
 			c.present["gpuLayers"] = true
+		case "-lm", "--load-mode":
+			c.LoadMode = next()
+			c.present["loadMode"] = true
+		case "-lzm", "--lazy-mode":
+			c.LazyMode = next()
+			c.present["lazyMode"] = true
+		case "-fitt", "--fit-target":
+			c.FitTarget = next()
+			c.present["fitTarget"] = true
+		case "-cmoe", "--cpu-moe":
+			c.CPUMoEAll = true
+			c.present["cpuMoeAll"] = true
 		case "-ncmoe", "--n-cpu-moe":
 			c.CPUMoE, _ = strconv.Atoi(next())
 			c.present["cpuMoe"] = true
+		case "--moe-cache-mib":
+			c.MoeCacheMiB, _ = strconv.Atoi(next())
+			c.present["moeCacheMiB"] = true
+		case "--spec-type", "--draft-type":
+			c.SpecType = next()
+			c.present["specType"] = true
+		case "-ctkd", "--cache-type-k-draft", "--spec-draft-type-k":
+			c.DraftKV = next()
+			c.present["draftKV"] = true
+		case "-ctvd", "--cache-type-v-draft", "--spec-draft-type-v":
+			c.DraftKVV = next()
+			c.present["draftKVV"] = true
+		case "--mmap":
+			c.LoadMode = "mmap"
+			c.present["loadMode"] = true
+		case "--no-mmap":
+			c.LoadMode = "none"
+			c.present["loadMode"] = true
+		case "-dio", "--direct-io":
+			c.LoadMode = "dio"
+			c.present["loadMode"] = true
+		case "--mlock":
+			c.LoadMode = "mlock"
+			c.present["loadMode"] = true
 		case "-t", "--threads":
 			c.Threads, _ = strconv.Atoi(next())
 			c.present["threads"] = true
 		case "--cache-ram":
 			c.CacheRam, _ = strconv.Atoi(next())
 			c.present["cacheRam"] = true
+		case "--slot-save-path":
+			c.SlotSavePath = next()
 		case "-np", "--parallel":
 			c.Parallel, _ = strconv.Atoi(next())
 			c.present["parallel"] = true

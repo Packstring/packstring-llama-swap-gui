@@ -31,6 +31,25 @@ func TestPickBackendWinner(t *testing.T) {
 	}
 }
 
+func TestPickBackendWinnerPrefersNativeBackendForMoeCache(t *testing.T) {
+	got, ok := PickBackendWinner([]BackendResult{
+		{Backend: "Vulkan", GenerationTokS: 80, PromptTokS: 200, QualityPass: true, MoeCacheMiB: 4096},
+		{Backend: "CUDA", GenerationTokS: 70, PromptTokS: 180, QualityPass: true, MoeCacheMiB: 4096, SingleVendor: true},
+	})
+	if !ok || got.Backend != "CUDA" {
+		t.Fatalf("winner=%+v ok=%v", got, ok)
+	}
+}
+
+func TestSingleVendorBackend(t *testing.T) {
+	if !SingleVendorBackend("CUDA", []gpu.GPU{{Vendor: "nvidia"}}) {
+		t.Fatal("CUDA was not recognized as native to NVIDIA")
+	}
+	if SingleVendorBackend("CUDA", []gpu.GPU{{Vendor: "nvidia"}, {Vendor: "amd"}}) {
+		t.Fatal("CUDA was treated as native to a mixed lane")
+	}
+}
+
 func TestFingerprintStateUnknownWithoutStoredFingerprint(t *testing.T) {
 	now := Fingerprint{BuildTag: "b1", Backend: "Vulkan", GPUIdentities: []gpu.Identity{{Name: "GPU"}}}
 	if got := CompareFingerprint(Fingerprint{}, now); got != FingerprintUnknown {

@@ -10,11 +10,12 @@ import (
 
 	"github.com/packstring/packstring/internal/bench"
 	"github.com/packstring/packstring/internal/gpu"
+	"github.com/packstring/packstring/internal/tune"
 )
 
 // selectBuild chooses a usable build for one GPU. Benchmark records are only
 // compared when they describe the same model and benchmark settings.
-func selectBuild(views []BackendView, records []bench.Record, modelPath string, g gpu.GPU, preset string, cpuMoE int, useBenchmarks bool) (*BackendView, string) {
+func selectBuild(views []BackendView, records []bench.Record, modelPath string, g gpu.GPU, preset string, cpuMoE int, useBenchmarks bool, preferNative ...bool) (*BackendView, string) {
 	usable := make([]BackendView, 0, len(views))
 	for _, b := range views {
 		if b.Checked && b.Error == "" && slices.Contains(b.GPUs, g.Index) {
@@ -53,6 +54,23 @@ func selectBuild(views []BackendView, records []bench.Record, modelPath string, 
 		}
 		for _, r := range byFramework {
 			best = append(best, measured{framework: recordFramework(r, usable), record: r})
+		}
+		nativePreferred := false
+		if len(preferNative) > 0 && preferNative[0] {
+			native := best[:0]
+			for _, result := range best {
+				if tune.SingleVendorBackend(result.framework, []gpu.GPU{g}) {
+					native = append(native, result)
+				}
+			}
+			if len(native) > 0 {
+				best = native
+				nativePreferred = true
+			}
+		}
+		if nativePreferred && len(best) == 1 {
+			pick := newestOfFramework(usable, best[0].framework)
+			return pick, fmt.Sprintf("measured: %s %.1f tok/s (native backend preferred for MoE cache)", best[0].framework, best[0].record.GenerationTokS)
 		}
 	}
 	if len(best) >= 2 {
@@ -131,7 +149,7 @@ func buildNumber(v string) int {
 	return n
 }
 
-func (m *ModelsService) selectBuildForGPUs(views []BackendView, modelPath string, gpus []gpu.GPU, preset string, cpuMoE int) (*BackendView, string) {
+func (m *ModelsService) selectBuildForGPUs(views []BackendView, modelPath string, gpus []gpu.GPU, preset string, cpuMoE int, preferNative ...bool) (*BackendView, string) {
 	if len(gpus) == 0 {
 		return nil, ""
 	}
@@ -147,7 +165,7 @@ func (m *ModelsService) selectBuildForGPUs(views []BackendView, modelPath string
 	if len(usable) == 0 {
 		return nil, ""
 	}
-	pick, reason := selectBuild(usable, records, modelPath, gpus[0], preset, cpuMoE, m.useBenchmarkSelection())
+	pick, reason := selectBuild(usable, records, modelPath, gpus[0], preset, cpuMoE, m.useBenchmarkSelection(), preferNative...)
 	if len(gpus) > 1 && !sameVendor(gpus) && strings.HasPrefix(reason, "rule:") && strings.EqualFold(pick.Framework, "Vulkan") {
 		reason = "rule: Vulkan for mixed GPUs"
 	}

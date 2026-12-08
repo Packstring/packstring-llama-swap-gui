@@ -29,8 +29,30 @@ type Model struct {
 	LoadStartedAt                 time.Time        `json:"loadStartedAt"`
 	EstimatedMiB                  int              `json:"estimatedMiB"`
 	MeasuredMiB                   int              `json:"measuredMiB"`
+	MemoryEstimate                *MemoryEstimate  `json:"memoryEstimate,omitempty"`
 	Memory                        *MemoryBreakdown `json:"memory,omitempty"`
+	HostMemory                    *HostMemory      `json:"hostMemory,omitempty"`
 	MemoryBreakdownNeedsVerbosity bool             `json:"memoryBreakdownNeedsVerbosity,omitempty"`
+}
+
+// MemoryEstimate is the pre-load host-memory split shown on a model card.
+// Mapped is not commit and may be shared by cards using the same file.
+type MemoryEstimate struct {
+	CommitMiB   int `json:"commitMiB"`
+	MappedMiB   int `json:"mappedMiB"`
+	SharedMiB   int `json:"sharedMiB"`
+	TotalMiB    int `json:"totalMiB"`
+	CacheRamMiB int `json:"cacheRamMiB"`
+}
+
+// HostMemory is measured from the running llama-server process, independently
+// of the optional llama.cpp log-level-4 load breakdown.
+type HostMemory struct {
+	PrivateMiB    int         `json:"privateMiB"`
+	WorkingSetMiB int         `json:"workingSetMiB"`
+	SharedMiB     int         `json:"sharedMiB"`
+	Shared        []MemoryGPU `json:"shared,omitempty"`
+	SharedGrowing bool        `json:"sharedGrowing,omitempty"`
 }
 
 // MemoryBreakdown is the last completed or partial breakdown from this
@@ -54,6 +76,7 @@ type MemoryGPU struct {
 	DraftMiB   int          `json:"draftMiB,omitempty"`
 	VisionMiB  int          `json:"visionMiB,omitempty"`
 	OtherMiB   int          `json:"otherMiB,omitempty"`
+	SharedMiB  int          `json:"sharedMiB,omitempty"`
 }
 
 // DeviceWarning is shown when a remembered --device name now selects another

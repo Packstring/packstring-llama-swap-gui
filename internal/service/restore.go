@@ -35,6 +35,7 @@ const (
 // behaviour and config removals can be tested without a Windows service.
 type RestorePlanInput struct {
 	Remembered        []string
+	Preload           []string // hooks.on_startup.preload; orders remembered models only
 	Configured        map[string]bool
 	RestoreLastModels bool
 	ColdStart         bool
@@ -64,7 +65,21 @@ func PlanRestore(in RestorePlanInput) RestorePlan {
 		plan.Reason = fmt.Sprintf("not restoring after %d llama-swap crashes in %s", crashCount(in.CrashTimes, in.Now, in.CrashWindow), normalizedCrashWindow(in.CrashWindow))
 	default:
 		seen := map[string]bool{}
+		// Restore the remembered models, one at a time. Models that also appear
+		// in hooks.on_startup.preload go first, in the user's order; the list
+		// only orders the queue and never adds or drops a remembered model.
+		ordered := make([]string, 0, len(in.Remembered))
+		remembered := map[string]bool{}
 		for _, id := range in.Remembered {
+			remembered[id] = true
+		}
+		for _, id := range in.Preload {
+			if remembered[id] {
+				ordered = append(ordered, id)
+			}
+		}
+		ordered = append(ordered, in.Remembered...)
+		for _, id := range ordered {
 			if id == "" || seen[id] {
 				continue
 			}

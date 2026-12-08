@@ -26,6 +26,26 @@ func TestHistoryLinksRequestToLoad(t *testing.T) {
 	}
 }
 
+func TestHistoryStoresStandaloneLoad(t *testing.T) {
+	now := time.Date(2026, 11, 25, 19, 11, 10, 0, time.UTC)
+	store := history.NewStore(t.TempDir())
+	t.Cleanup(func() { _ = store.Close() })
+	s := &HistoryService{store: store, records: map[string]history.Activity{}, lastStates: map[string]string{}}
+	s.addTransition(history.Transition{RunID: "run", ID: "model", Name: "Model", State: "starting", At: now})
+	s.addTransition(history.Transition{RunID: "run", ID: "model", Name: "Model", State: "ready", At: now.Add(1500 * time.Millisecond)})
+	page := s.Get(HistoryFilter{Limit: 10})
+	if len(page.Loads) != 1 || page.Loads[0].DurationMS != 1500 {
+		t.Fatalf("loads = %+v", page.Loads)
+	}
+	rows, err := store.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || rows[2].Kind != "load" || rows[2].Load == nil {
+		t.Fatalf("stored rows = %+v", rows)
+	}
+}
+
 func TestHistoryRunKeyingAcrossRestart(t *testing.T) {
 	store := history.NewStore(t.TempDir())
 	t.Cleanup(func() { _ = store.Close() })

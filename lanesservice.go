@@ -19,9 +19,11 @@ import (
 	"github.com/packstring/packstring/internal/configstore"
 	"github.com/packstring/packstring/internal/devices"
 	"github.com/packstring/packstring/internal/diagnose"
+	"github.com/packstring/packstring/internal/estimator"
 	fitcheck "github.com/packstring/packstring/internal/fit"
 	flagcatalogue "github.com/packstring/packstring/internal/flags"
 	"github.com/packstring/packstring/internal/gpu"
+	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/lanes"
 	"github.com/packstring/packstring/internal/library"
 	"github.com/packstring/packstring/internal/loadstage"
@@ -42,17 +44,20 @@ type LanesService struct {
 	devs     devices.Cache
 	flags    flagcatalogue.Cache
 
-	mu        sync.Mutex
-	gpuList   []gpu.GPU
-	loadErr   map[string]string             // model id -> why the last Load failed
-	loading   map[string]bool               // Load requested, llama-swap may not show it yet
-	diag      map[string]diagnose.Diagnosis // model id -> why it failed, in plain words
-	ready     map[string]time.Time          // models seen ready, since when (to notice crashes)
-	stopping  map[string]time.Time          // models Packstring is stopping on purpose
-	stages    map[string]*loadstage.Tracker // active model loads, by model ID
-	memory    map[string]*membreak.Parser   // current-load memory, by model ID
-	estimates map[string]int                // pre-load estimate for the current attempt
-	cal       *calibration.Store
+	mu         sync.Mutex
+	gpuList    []gpu.GPU
+	loadErr    map[string]string             // model id -> why the last Load failed
+	loading    map[string]bool               // Load requested, llama-swap may not show it yet
+	diag       map[string]diagnose.Diagnosis // model id -> why it failed, in plain words
+	ready      map[string]time.Time          // models seen ready, since when (to notice crashes)
+	stopping   map[string]time.Time          // models Packstring is stopping on purpose
+	stages     map[string]*loadstage.Tracker // active model loads, by model ID
+	memory     map[string]*membreak.Parser   // current-load memory, by model ID
+	estimates  map[string]int                // pre-load estimate for the current attempt
+	cal        *calibration.Store
+	hostProbe  hostmem.Probe
+	host       map[string]hostmem.ProcessMemory
+	hostSeries map[string][]hostmem.ProcessMemory
 
 	watchCancel context.CancelFunc // stops the background crash watch
 	watchDone   chan struct{}      // closed when it has stopped
@@ -61,7 +66,7 @@ type LanesService struct {
 
 func NewLanesService(sup *SupervisorService, gpus *GPUService) *LanesService {
 	s := &LanesService{sup: sup, gpus: gpus, loadErr: map[string]string{}, loading: map[string]bool{},
-		diag: map[string]diagnose.Diagnosis{}, ready: map[string]time.Time{}, stopping: map[string]time.Time{}, stages: map[string]*loadstage.Tracker{}, memory: map[string]*membreak.Parser{}, estimates: map[string]int{}}
+		diag: map[string]diagnose.Diagnosis{}, ready: map[string]time.Time{}, stopping: map[string]time.Time{}, stages: map[string]*loadstage.Tracker{}, memory: map[string]*membreak.Parser{}, estimates: map[string]int{}, hostProbe: hostmem.Windows{}, host: map[string]hostmem.ProcessMemory{}, hostSeries: map[string][]hostmem.ProcessMemory{}}
 	if dir, err := appDataDir(); err == nil {
 		if store, err := calibration.Open(filepath.Join(dir, "calibration.json")); err == nil {
 			s.cal = store
@@ -127,6 +132,7 @@ type LanesView struct {
 	Diagnoses   map[string]diagnose.Diagnosis `json:"diagnoses"` // why a model failed, when Packstring could tell
 	Error       string                        `json:"error"`     // config couldn't be read or parsed
 	GPUSettings []GPUPlacementSetting         `json:"gpuSettings"`
+	Commit      *hostmem.CommitResult         `json:"commit,omitempty"`
 }
 
 // GPUPlacementSetting is saved by stable adapter identity, never by index.
@@ -153,7 +159,7 @@ func (s *LanesService) gpuInfo() []gpu.GPU {
 
 // Get builds the lanes from the saved config.yaml.
 func (s *LanesService) Get() LanesView {
-	out := LanesView{LoadErrors: map[string]string{}, Diagnoses: map[string]diagnose.Diagnosis{}}
+	out := LanesView{LoadErrors: map[string]string{}, Diagnoses: map[string]diagnose.Diagnosis{}, Commit: s.commitStatus()}
 	info := s.sup.Info()
 	if info.Config == "" {
 		out.Error = "no config file: check Settings"
@@ -219,6 +225,7 @@ func (s *LanesService) Get() LanesView {
 			out.Running = true
 		}
 	}
+	s.measureHostMemory(models, global, in.Running, info.PID)
 
 	s.mu.Lock()
 	s.watchExits(in.Running)
@@ -240,8 +247,10 @@ func (s *LanesService) Get() LanesView {
 
 	out.View = lanes.Build(in)
 	s.rememberSeen(models, global, in.Devices, gpus)
+	s.addEstimates(&out.View)
 	s.addCalibration(&out.View, models, global)
 	s.addMemory(&out.View, in.Devices, gpus)
+	s.addHostMemory(&out.View, gpus, &out.Diagnoses)
 	addLoadInfo(&out.View, loadInfo)
 	for i := range out.View.Lanes {
 		for j := range out.View.Lanes[i].Models {
@@ -255,6 +264,65 @@ func (s *LanesService) Get() LanesView {
 		addUnknownFlagNote(&out.View.Unpinned[i], unknownFlags)
 	}
 	return out
+}
+
+// addEstimates keeps the three host-memory numbers available even when a
+// model is stopped. It uses the same parsed command and device mapping as the
+// lanes view, so a card never guesses from its GGUF file size alone.
+func (s *LanesService) addEstimates(v *lanes.View) {
+	if v == nil {
+		return
+	}
+	all := s.gpuInfo()
+	byIndex := make(map[int]int, len(all))
+	for _, g := range all {
+		byIndex[g.Index] = g.TotalMiB
+	}
+	add := func(m *lanes.Model) {
+		c := m.Cmd
+		if !c.LlamaServer || c.Model == "" {
+			return
+		}
+		split, ok := profileSplit(c.TensorSplit)
+		if !ok {
+			split = nil
+		}
+		var vram []int
+		var shared []bool
+		for _, index := range m.GPUs {
+			if mib, ok := byIndex[index]; ok {
+				vram = append(vram, mib)
+				for _, g := range all {
+					if g.Index == index {
+						shared = append(shared, g.Integrated)
+						break
+					}
+				}
+			}
+		}
+		r, err := estimator.EstimateCached(estimator.Request{
+			Model: c.Model, MMProj: c.MMProj, Ctx: c.Ctx, KVTypeK: c.KV, KVTypeV: c.KVV, FlashAttn: c.FlashAttn != "off",
+			Split: split, Backend: library.FrameworkOf(c.Binary), LoadMode: c.LoadMode, Parallel: c.Parallel,
+			CacheRam: c.CacheRam, CacheRamSet: c.HasCacheRam(), CPUExperts: c.CPUMoEAll, CPUExpertLayers: c.CPUMoE,
+			OverrideTensor: c.OverrideTensor, GPUVRAMMiB: vram, GPUShared: shared,
+		})
+		if err != nil {
+			return
+		}
+		m.MemoryEstimate = &lanes.MemoryEstimate{CommitMiB: r.CommitMiB, MappedMiB: r.MappedMiB, SharedMiB: r.SharedMiB,
+			TotalMiB: r.RAMMiB, CacheRamMiB: r.CacheRamMiB}
+	}
+	for i := range v.Lanes {
+		for j := range v.Lanes[i].Models {
+			add(&v.Lanes[i].Models[j])
+		}
+	}
+	for i := range v.Split {
+		add(&v.Split[i])
+	}
+	for i := range v.Unpinned {
+		add(&v.Unpinned[i])
+	}
 }
 
 func (s *LanesService) gpuPreference(g gpu.GPU) GPUPreference {
@@ -949,6 +1017,9 @@ func (s *LanesService) load(id string, bypassGaming bool) error {
 		}
 		if result.Overall == fitcheck.Tight {
 			logEvent(id, logstore.Warn, "Fit is tight: %s", fitFailureMessage(result))
+		}
+		if err := s.checkCommitBeforeLoad(id); err != nil {
+			return err
 		}
 	}
 	s.applyAutomaticPower(id)

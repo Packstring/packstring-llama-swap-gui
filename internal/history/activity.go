@@ -75,6 +75,18 @@ type Transition struct {
 	State string    `json:"state"`
 }
 
+// Load is one completed model load. It is kept independently of requests so
+// startup preloads and manual loads remain visible when no request caused them.
+type Load struct {
+	Key        string    `json:"key"`
+	RunID      string    `json:"run_id"`
+	Model      string    `json:"model"`
+	Name       string    `json:"name"`
+	StartedAt  time.Time `json:"started_at"`
+	ReadyAt    time.Time `json:"ready_at"`
+	DurationMS float64   `json:"duration_ms"`
+}
+
 // Line is the JSONL unit written by Store. Activity rows deliberately contain
 // no request or response body.
 type Line struct {
@@ -83,10 +95,15 @@ type Line struct {
 	RunID      string      `json:"run_id"`
 	Activity   *Activity   `json:"activity,omitempty"`
 	Transition *Transition `json:"transition,omitempty"`
+	Load       *Load       `json:"load,omitempty"`
 }
 
 func ActivityKey(runID string, id int64) string {
 	return runID + ":" + strconv.FormatInt(id, 10)
+}
+
+func LoadKey(runID, model string, startedAt time.Time) string {
+	return runID + ":" + model + ":" + startedAt.UTC().Format(time.RFC3339Nano)
 }
 
 // ParseActivityPage validates the real llama-swap response shape before it reaches

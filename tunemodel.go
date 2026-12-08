@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"github.com/packstring/packstring/internal/library"
 	"github.com/packstring/packstring/internal/logstore"
 	"github.com/packstring/packstring/internal/presets"
+	"github.com/packstring/packstring/internal/tune"
 )
 
 // TuneView is the current command and the presets applicable to its model
@@ -88,6 +91,7 @@ func (m *ModelsService) PreviewTune(id string, settings lanes.Tuning) (ConfigPre
 	if err != nil {
 		return ConfigPreview{}, fmt.Errorf("couldn't rewrite cmd: %w", err)
 	}
+	cmd = lanes.EnsureCacheRam(cmd, estimator.DefaultCacheRamMiB)
 	text, err := configstore.SetValue(d.Text, []string{"models", id, "cmd"}, cmd)
 	if err != nil {
 		return ConfigPreview{}, fmt.Errorf("couldn't update cmd: %w", err)
@@ -95,6 +99,53 @@ func (m *ModelsService) PreviewTune(id string, settings lanes.Tuning) (ConfigPre
 	warnings := m.tuneWarnings(c, settings, s.Env)
 	return ConfigPreview{Current: d.Text, Text: normalizeConfigText(text), BaseHash: d.Hash, ID: id,
 		Notes: tuneNotes(c.Model, settings), Warnings: warnings}, nil
+}
+
+// updateMoeCacheCapacities keeps the capacity router's per-GPU reservation in
+// step with a reviewed MoE cache change. The caller has already rewritten cmd.
+func (m *ModelsService) updateMoeCacheCapacities(text, id string, current lanes.Cmd, env []string, candidate tune.Candidate) (string, error) {
+	if current.MoeCacheMiB == candidate.MoeCacheMiB && slices.Equal(parseTuneSplit(current.TensorSplit), candidate.TensorSplit) {
+		return text, nil
+	}
+	models, err := configstore.Models(text)
+	if err != nil {
+		return "", err
+	}
+	var summary configstore.ModelSummary
+	found := false
+	for _, model := range models {
+		if model.ID == id {
+			summary = model
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("%s isn't in config.yaml", id)
+	}
+	indexes := m.tuneGPUs(current, env)
+	if len(indexes) == 0 {
+		return "", errors.New("couldn't map the model's GPUs while charging the MoE cache")
+	}
+	all := m.lanes.gpuInfo()
+	pools := make([]string, len(indexes))
+	selected := make([]gpu.GPU, len(indexes))
+	byIndex := make(map[int]gpu.GPU, len(all))
+	for _, g := range all {
+		byIndex[g.Index] = g
+	}
+	for i, index := range indexes {
+		g, ok := byIndex[index]
+		if !ok {
+			return "", fmt.Errorf("GPU %d disappeared while charging the MoE cache", index)
+		}
+		selected[i] = g
+		pools[i] = lanes.PoolName(all, g)
+	}
+	oldCache := tune.CacheAllocation(current.MoeCacheMiB, parseTuneSplit(current.TensorSplit), len(selected))
+	newCache := tune.CacheAllocation(candidate.MoeCacheMiB, candidate.TensorSplit, len(selected))
+	caps := tune.ApplyCacheCapacityDelta(summary.Capacities, pools, oldCache, newCache)
+	return configstore.SetValue(text, []string{"models", id, "capacities"}, caps)
 }
 
 func tuneNotes(model string, settings lanes.Tuning) []string {

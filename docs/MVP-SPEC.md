@@ -206,10 +206,32 @@ placement:
 
 **UI**
 
+The model form also exposes llama.cpp's build-dependent loading controls in
+plain language: model loading mode, lazy tensor reading and the per-device fit
+margin. Packstring defaults each model to `dio` only when it is fully
+GPU-offloaded, the flag catalogue advertises `--load-mode`, and commit
+headroom is healthy. CPU experts, lookup tables, partial offload and tight
+commit headroom use `mmap`; the form says why. The issue 14 measurements are
+the basis for this rule: `dio` copied CPU-side weights into committed host
+memory just like `none`, and its warm-cache load time was similar to `mmap`.
+When a model is moved to an older build, Packstring translates the selected
+mode from the flag catalogue and never emits direct I/O on a build without
+`--load-mode`.
+
+When the service restores the last models after a restart, it loads them one
+at a time, waiting for each health check before requesting the next. Models
+that are also listed in `hooks.on_startup.preload` go first, in that order; the
+list only orders the queue. History records the measured duration of every
+completed load.
+
 - A device picker showing each GPU's name, total VRAM, VRAM used by other processes (live), and which card drives the display (if detectable).
 - A ratio slider that appears when two or more devices are selected; ratios always add up to 100.
 - **Per-GPU fit bars:** estimate (weights + KV + compute buffer) + headroom against free VRAM, coloured green, amber (< 10 % spare) or red (won't fit). A "Suggest" button picks the split ratio that balances the spare VRAM on both cards.
+- **Windows host-memory check:** the estimator returns commit, mapped-resident and expected shared-memory figures. Commit includes WDDM-backed GPU allocations, host buffers, copied weights and explicit `--cache-ram`; mapped pages are counted once per resolved file path. Immediately before a load, Packstring compares predicted commit plus the measured safety margin with `CommitLimit − CommitTotal`, checks mapped pages against physical RAM, and guards `--mlock` below the physical-RAM reserve. The model card shows all three numbers.
+- **Host capacity pool:** generated models have a `ram` capacity entry equal to their commit plus mapped-resident estimate, and the capacity router gets a `ram` pool sized from the Windows commit limit minus configurable headroom. The model form always emits `--cache-ram` explicitly (1024 MiB by default; 0 disables it). A hand-written command without it is budgeted at llama.cpp's own 8 GiB default.
 - Context slider that recalculates the KV estimate live.
+- GGUF tensor roles are identified by tensor name. Lookup and n-gram/Engram tables are estimated as CPU-resident and the model card reports their size. The generated command uses `-ot per_layer_token_embd=CPU`, `--load-mode mmap`, and `--lazy-mode on` when the selected build advertises those flags; `lazy-mode off` remains an explicit user choice. Large unfamiliar table-like tensors are shown as unrecognised instead of being guessed into VRAM or RAM.
+- KV estimates use the GGUF attention layer pattern, sliding-window size, and SSM/linear state metadata. The model card distinguishes full-attention, sliding-window, and recurrent layers, and does not charge a growing KV cache to recurrent layers.
 
 **Validation rules (warnings, errors, and where each comes from)**
 
@@ -232,6 +254,7 @@ placement:
 ### 6.4 GPUs view (G4)
 
 - Polls every 1–2 s. Per GPU: name, vendor, total/used/free VRAM; utilisation, temperature and power where the vendor provides them. VRAM used by llama-swap models and by other processes is shown separately (by matching process IDs via the "GPU Process Memory" counters).
+- For each running `llama-server`, Windows-only probes show `PrivateUsage`, working set, and `GPU Process Memory(pid_*)\Shared Usage` per adapter on the Models and GPU lanes pages. A series of shared-memory samples is used to detect growth; the diagnosis suggests NVIDIA's “Prefer No Sysmem Fallback” for a 4070 but never changes the driver.
 - **Provider interface:** `type Provider interface { Name() string; List() ([]GPU, error); Sample() ([]Sample, error) }`.
   - MVP `windows` provider (any vendor): DXGI `EnumAdapters1`/`QueryVideoMemoryInfo` for the adapter list and budgets, plus `\GPU Adapter Memory(*)\Dedicated Usage` counters, joined by adapter LUID.
   - MVP `nvidia` provider: `nvidia-smi` for utilisation, temperature and power.
@@ -279,14 +302,22 @@ placement:
 ### 6.7 Deep tuning
 
 - The Tune page has Quick tune and a background Deep tune. Deep tune warns before unloading models on the same lanes, shows progress and an estimate, and can be cancelled.
-- It screens one factor at a time from the current placement for tensor split, main GPU, MoE CPU layers, batch and ubatch, threads, prompt cache RAM, KV cache, flash attention, and configured speculative decoding. Effects inside twice the standard deviation of three baseline runs are dropped. Search randomises run order, uses a warm-up, three-run medians, coarse-to-fine grid refinement, and the existing fit check.
+- It screens one factor at a time from the current placement for tensor split, main GPU, MoE CPU layers, the MoE GPU cache in the spill regime, batch and ubatch, threads, prompt cache RAM, KV cache, flash attention, and configured speculative decoding. The MoE cache candidates are zero, about ten percent of the model's expert bytes, and the free space in the selected GPU pool. Effects inside twice the standard deviation of three baseline runs are dropped. Search randomises run order, uses a warm-up, three-run medians, coarse-to-fine grid refinement, and the existing fit check; a candidate that loses more than 15% prompt speed is rejected. Before a positive cache candidate starts, Windows commit headroom is checked using measured backend coefficients from [#14](https://github.com/Packstring/packstring-llama-swap-gui/issues/14); a candidate whose expected rise will not fit is skipped.
 - It replays Agent, Chat and Serve N profiles built from request history, with a thin-history Agent fallback. Each profile is scored by effective tok/s for its shape (prompt plus reply tokens over the time to read and write them), so Agent favours prompt speed and Chat favours generation. Results show all profiles, gains, dropped knobs, maximum context, run count and elapsed time. The maximum context is reported, not applied. The context probe uses a repeated plain-text prompt and stops at the trained and fit limits.
-- Every proposed candidate passes `QualityCheck`; models with an explicit chat template also pass the existing deterministic tool-call check. When the same build includes `llama-perplexity`, a changed KV or flash-attention setting must keep mean KLD at or below 0.02 and top-1 agreement at or above 95%; missing perplexity is a warning. A fixed plain-English corpus is used and temporary logits are removed afterward. The proposed context runs needle-in-a-haystack checks at 10%, 50% and 90%; the reported maximum context is lowered if its needle check fails. An optional 0–60 minute soak records generation speed, errors and the lowest free VRAM, warns when the last third is more than 10% slower, and the final candidate is confirmed against the current settings with a prediction error. If the build supports `--fit`, its current-settings baseline is shown beside the result. Candidates that fail KLD, needle or soak are not offered for preview.
+- Every proposed candidate passes `QualityCheck`; models with an explicit chat template also pass the existing deterministic tool-call check. A MoE-cache candidate must also give the same answer to the short temperature-zero task as the no-cache baseline; later wording may differ, so the check compares the first task sentence rather than requiring identical output. When the same build includes `llama-perplexity`, a changed KV or flash-attention setting must keep mean KLD at or below 0.02 and top-1 agreement at or above 95%; missing perplexity is a warning. A fixed plain-English corpus is used and temporary logits are removed afterward. The proposed context runs needle-in-a-haystack checks at 10%, 50% and 90%; the reported maximum context is lowered if its needle check fails. An optional 0–60 minute soak records generation speed, errors and the lowest free VRAM, warns when the last third is more than 10% slower, and the final candidate is confirmed against the current settings with a prediction error. If the build supports `--fit`, its current-settings baseline is shown beside the result. Candidates that fail KLD, needle, soak, or the cache answer check are not offered for preview.
 - Deep results carry the same build, model and stable GPU fingerprint as other measurements and become stale when it changes. Applying a result still goes through the config preview. **Export llama.cpp router INI** uses the native save dialog and writes one preset section per configured llama-server model.
 
 ### 6.8 Settings
 
 The llama-swap binary path, config path, listen address and port, child or service mode, start with Windows, theme, and default model folders (scanned for `.gguf` files).
+
+### 6.9 Model storage
+
+The Models page reports the drive containing each model as NVMe SSD, SATA SSD, HDD, USB, network, or unknown. Windows detection uses the volume and the physical disk behind it (`StorageDeviceSeekPenaltyProperty` and `StorageDeviceProperty`); a volume spanning multiple disks is unknown. Results are cached per volume, and non-Windows builds return unknown.
+
+Configured models that use lazy reads or CPU-resident MoE experts get a warning when their storage is not NVMe, including network paths. The advice is to turn lazy mode off or move the model. If `--slot-save-path` is present, the card shows its destination and advises a drive other than the OS/page-file drive. Slot-save size is shown as unmeasured until #14 supplies a real value. Packstring never adds Defender exclusions; users may choose a narrow exclusion themselves after weighing the scanning and protection trade-off.
+
+The pure thrash detector accepts cumulative process read-byte and hard-fault samples and requires both to stay above caller-supplied thresholds for consecutive intervals. The Windows process sampler is intentionally not enabled yet: `GetProcessIoCounters` may not count mmap page faults, so the live warning needs confirmation from #14 before it is used in the UI.
 
 ## 7. Screens (MVP)
 

@@ -15,7 +15,9 @@ import (
 	"github.com/packstring/packstring/internal/devices"
 	"github.com/packstring/packstring/internal/estimator"
 	fitcheck "github.com/packstring/packstring/internal/fit"
+	flagcatalogue "github.com/packstring/packstring/internal/flags"
 	"github.com/packstring/packstring/internal/gpu"
+	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/lanes"
 	"github.com/packstring/packstring/internal/library"
 	"github.com/packstring/packstring/internal/logstore"
@@ -114,10 +116,11 @@ func (m *ModelsService) PreviewSwitchBuild(id, buildPath string) (ConfigPreview,
 	if dev == "" {
 		return ConfigPreview{}, fmt.Errorf("%s has no device for the selected GPU", target.Label)
 	}
-	newCmd, err := lanes.Retarget(s.Cmd, dev, target.Path)
+	newCmd, err := lanes.RetargetForBuild(s.Cmd, dev, target.Path, target.Flags)
 	if err != nil {
 		return ConfigPreview{}, err
 	}
+	newCmd = lanes.EnsureCacheRam(newCmd, estimator.DefaultCacheRamMiB)
 	text, err := configstore.SetValue(d.Text, []string{"models", id, "cmd"}, newCmd)
 	if err != nil {
 		return ConfigPreview{}, fmt.Errorf("couldn't rewrite cmd: %v", err)
@@ -228,7 +231,7 @@ func (m *ModelsService) PreviewUseBackend(id, buildPath string) (ConfigPreview, 
 			return ConfigPreview{}, fmt.Errorf("%s cannot use every GPU in this lane", target.Label)
 		}
 	}
-	newCmd, err := lanes.RetargetDevices(summary.Cmd, wanted, target.Path)
+	newCmd, err := lanes.RetargetDevicesForBuild(summary.Cmd, wanted, target.Path, target.Flags)
 	if err != nil {
 		return ConfigPreview{}, fmt.Errorf("couldn't rewrite cmd: %w", err)
 	}
@@ -451,10 +454,11 @@ func (m *ModelsService) PreviewSplit(id string, gpuIndexes, split []int, buildPa
 		}
 	}
 
-	newCmd, err := lanes.Retarget(s.Cmd, strings.Join(deviceNames, ","), build.Path)
+	newCmd, err := lanes.RetargetForBuild(s.Cmd, strings.Join(deviceNames, ","), build.Path, build.Flags)
 	if err != nil {
 		return ConfigPreview{}, err
 	}
+	newCmd = lanes.EnsureCacheRam(newCmd, estimator.DefaultCacheRamMiB)
 	newCmd += fmt.Sprintf(" -sm layer -ts %d,%d -mg 0", split[0], split[1])
 	text := d.Text
 	text, err = configstore.SetValue(text, []string{"models", id, "cmd"}, newCmd)
@@ -483,7 +487,10 @@ func (m *ModelsService) PreviewSplit(id string, gpuIndexes, split []int, buildPa
 	if ctx <= 0 {
 		ctx = defaultCtx
 	}
-	est, err := estimator.Estimate(estimator.Request{Model: c.Model, MMProj: c.MMProj, Ctx: ctx, KVTypeK: c.KV, KVTypeV: c.KVV, FlashAttn: c.FlashAttn != "off", Split: split})
+	est, err := estimator.Estimate(estimator.Request{Model: c.Model, MMProj: c.MMProj, Ctx: ctx, KVTypeK: c.KV, KVTypeV: c.KVV, FlashAttn: c.FlashAttn != "off", Split: split,
+		Backend: "Vulkan", LoadMode: c.LoadMode, Parallel: c.Parallel, CacheRam: c.CacheRam, CacheRamSet: c.HasCacheRam(),
+		CPUExperts: c.CPUMoEAll, CPUExpertLayers: c.CPUMoE, OverrideTensor: c.OverrideTensor,
+		GPUVRAMMiB: []int{selected[0].TotalMiB, selected[1].TotalMiB}, GPUShared: []bool{selected[0].Integrated, selected[1].Integrated}})
 	if err != nil {
 		return ConfigPreview{}, fmt.Errorf("couldn't size %s for the split: %w", id, err)
 	}
@@ -514,6 +521,18 @@ func (m *ModelsService) PreviewSplit(id string, gpuIndexes, split []int, buildPa
 			return ConfigPreview{}, fmt.Errorf("%s needs ~%.1f GiB, more than %s's %.1f GiB pool", id, gib(need), g.Name, gib(pools[pool]))
 		}
 		caps[pool] = need
+	}
+	if ramPool, ok := m.lanes.ramPoolMiB(); ok {
+		if existing, present := configstore.CapacityPools(text)["ram"]; present && existing > 0 {
+			ramPool = existing
+		}
+		mappedDelta := max(m.ramMappedReservations(text, c.Model, id)-m.ramMappedReservations(text, "", id), 0)
+		ramNeed := est.CommitMiB + mappedDelta + est.SharedMiB
+		if !hostmem.PoolFits(uint64(max(m.ramReservations(text, id), 0)), uint64(max(ramNeed, 0)), uint64(max(ramPool, 0))) {
+			return ConfigPreview{}, fmt.Errorf("%s needs ~%.1f GiB of host RAM, more than the remaining %.1f GiB commit pool", id, gib(ramNeed), gib(max(ramPool-m.ramReservations(text, id), 0)))
+		}
+		pools["ram"] = ramPool
+		caps["ram"] = ramNeed
 	}
 	if text, err = configstore.EnsurePools(text, pools); err != nil {
 		return ConfigPreview{}, err
@@ -631,7 +650,7 @@ func (m *ModelsService) previewMove(id string, gpuIndex int, requestedBuild stri
 			return fail("the selected build cannot use %s", target.Name)
 		}
 	} else {
-		pick, buildReason = m.selectBuildForGPUs(views, c.Model, []gpu.GPU{target}, benchPresetForSelection(), cpuMoEFromArgs(c.Args))
+		pick, buildReason = m.selectBuildForGPUs(views, c.Model, []gpu.GPU{target}, benchPresetForSelection(), cpuMoEFromArgs(c.Args), c.MoeCacheMiB > 0)
 		if pick == nil && m.lanes.serviceMode() {
 			for _, view := range views {
 				if strings.Contains(view.Error, "device names couldn't be confirmed from the service") {
@@ -669,10 +688,15 @@ func (m *ModelsService) previewMove(id string, gpuIndex int, requestedBuild stri
 		return ConfigPreview{Current: d.Text, Text: d.Text, BaseHash: d.Hash, Notes: []string{"already on " + target.Name}}, nil
 	}
 
-	newCmd, err := lanes.Retarget(s.Cmd, dev, newBin)
+	var targetFlags flagcatalogue.Catalogue
+	if pick != nil && newBin != "" {
+		targetFlags = pick.Flags
+	}
+	newCmd, err := lanes.RetargetForBuild(s.Cmd, dev, newBin, targetFlags)
 	if err != nil {
 		return fail("%v", err)
 	}
+	newCmd = lanes.EnsureCacheRam(newCmd, estimator.DefaultCacheRamMiB)
 	text, err := configstore.SetValue(d.Text, []string{"models", id, "cmd"}, newCmd)
 	if err != nil {
 		return fail("couldn't rewrite cmd (%v); edit %s in the Config tab", err, id)
@@ -698,6 +722,8 @@ func (m *ModelsService) previewMove(id string, gpuIndex int, requestedBuild stri
 		}
 		est, err := estimator.Estimate(estimator.Request{
 			Model: c.Model, MMProj: c.MMProj, Ctx: ctx, KVType: c.KV, FlashAttn: c.FlashAttn != "off",
+			Backend: library.FrameworkOf(c.Binary), LoadMode: c.LoadMode, Parallel: c.Parallel, CacheRam: c.CacheRam, CacheRamSet: c.HasCacheRam(),
+			CPUExperts: c.CPUMoEAll, CPUExpertLayers: c.CPUMoE, OverrideTensor: c.OverrideTensor, GPUVRAMMiB: []int{target.TotalMiB}, GPUShared: []bool{target.Integrated},
 		})
 		if err != nil || len(est.PerGPUMiB) == 0 {
 			return fail("couldn't size %s for %s: %v", filepath.Base(c.Model), target.Name, err)
@@ -726,10 +752,24 @@ func (m *ModelsService) previewMove(id string, gpuIndex int, requestedBuild stri
 		if other := m.lanes.otherMiB(all)[target.Index]; capacity.BlockedByOthers(need, target.TotalMiB, other) {
 			notes = append(notes, othersInTheWay(target, need, other, pools[pool]))
 		}
+		caps := map[string]int{pool: need}
+		if ramPool, ok := m.lanes.ramPoolMiB(); ok {
+			if existing, present := configstore.CapacityPools(text)["ram"]; present && existing > 0 {
+				ramPool = existing
+			}
+			mappedDelta := max(m.ramMappedReservations(text, c.Model, id)-m.ramMappedReservations(text, "", id), 0)
+			ramNeed := est.CommitMiB + mappedDelta + est.SharedMiB
+			used := m.ramReservations(text, id)
+			if !hostmem.PoolFits(uint64(max(used, 0)), uint64(max(ramNeed, 0)), uint64(max(ramPool, 0))) {
+				return fail("%s needs ~%.1f GiB of host RAM, more than the remaining %.1f GiB commit pool", id, gib(ramNeed), gib(max(ramPool-used, 0)))
+			}
+			pools["ram"] = ramPool
+			caps["ram"] = ramNeed
+		}
 		if text, err = configstore.EnsurePools(text, pools); err != nil {
 			return fail("%v", err)
 		}
-		if text, err = configstore.ReplaceEntry(text, []string{"models", id, "capacities"}, map[string]int{pool: need}); err != nil {
+		if text, err = configstore.ReplaceEntry(text, []string{"models", id, "capacities"}, caps); err != nil {
 			return fail("couldn't update capacities (%v)", err)
 		}
 		notes = append(notes, fmt.Sprintf("reserves ~%.1f GiB on %s", gib(need), target.Name))

@@ -48,6 +48,8 @@ type HistoryTokens struct {
 
 // HistoryLoad describes a model load seen on the llama-swap event stream.
 type HistoryLoad struct {
+	Key        string    `json:"key"`
+	RunID      string    `json:"runId"`
 	Model      string    `json:"model"`
 	Name       string    `json:"name"`
 	StartedAt  time.Time `json:"startedAt"`
@@ -90,6 +92,7 @@ type HistoryFilter struct {
 
 type HistoryPage struct {
 	Records  []HistoryRecord `json:"records"`
+	Loads    []HistoryLoad   `json:"loads"`
 	Total    int             `json:"total"`
 	Models   []string        `json:"models"`
 	Clients  []string        `json:"clients"`
@@ -117,6 +120,7 @@ type HistoryService struct {
 	mu          sync.Mutex
 	records     map[string]history.Activity
 	transitions []history.Transition
+	loads       map[string]history.Load
 	lastStates  map[string]string
 	cancel      context.CancelFunc
 	streamStop  context.CancelFunc
@@ -135,7 +139,7 @@ func historyDir() string {
 }
 
 func NewHistoryService(settings *settingsStore, sup *SupervisorService) *HistoryService {
-	s := &HistoryService{settings: settings, sup: sup, store: history.NewStore(historyDir()), records: map[string]history.Activity{}, lastStates: map[string]string{}}
+	s := &HistoryService{settings: settings, sup: sup, store: history.NewStore(historyDir()), records: map[string]history.Activity{}, lastStates: map[string]string{}, loads: map[string]history.Load{}}
 	if lines, err := s.store.Read(); err == nil {
 		for _, line := range lines {
 			switch line.Kind {
@@ -147,6 +151,10 @@ func NewHistoryService(settings *settingsStore, sup *SupervisorService) *History
 				if line.Transition != nil {
 					s.transitions = append(s.transitions, *line.Transition)
 					s.lastStates[line.Transition.RunID+"\x00"+line.Transition.ID] = line.Transition.State
+				}
+			case "load":
+				if line.Load != nil {
+					s.loads[line.Load.Key] = *line.Load
 				}
 			}
 		}
@@ -386,6 +394,7 @@ func (s *HistoryService) addActivity(runID string, activity history.Activity) bo
 
 func (s *HistoryService) addTransition(transition history.Transition) {
 	stateKey := transition.RunID + "\x00" + transition.ID
+	var load *history.Load
 	s.mu.Lock()
 	if s.lastStates[stateKey] == transition.State {
 		s.mu.Unlock()
@@ -393,9 +402,32 @@ func (s *HistoryService) addTransition(transition history.Transition) {
 	}
 	s.lastStates[stateKey] = transition.State
 	s.transitions = append(s.transitions, transition)
+	if transition.State == "ready" {
+		for i := len(s.transitions) - 2; i >= 0; i-- {
+			start := s.transitions[i]
+			if start.RunID == transition.RunID && start.ID == transition.ID && start.State == "starting" && !transition.At.Before(start.At) {
+				row := history.Load{RunID: transition.RunID, Model: transition.ID, Name: firstNonEmpty(transition.Name, start.Name), StartedAt: start.At, ReadyAt: transition.At}
+				row.DurationMS = transition.At.Sub(start.At).Seconds() * 1000
+				row.Key = history.LoadKey(row.RunID, row.Model, row.StartedAt)
+				if _, exists := s.loads[row.Key]; !exists {
+					if s.loads == nil {
+						s.loads = map[string]history.Load{}
+					}
+					s.loads[row.Key] = row
+					load = &row
+				}
+				break
+			}
+		}
+	}
 	s.mu.Unlock()
 	if err := s.store.Append(history.Line{Kind: "transition", RunID: transition.RunID, Transition: &transition}); err != nil {
 		logEvent(transition.ID, logstore.Warn, "request history transition write failed: %v", err)
+	}
+	if load != nil {
+		if err := s.store.Append(history.Line{Kind: "load", RunID: load.RunID, Load: load}); err != nil {
+			logEvent(load.Model, logstore.Warn, "model load history write failed: %v", err)
+		}
 	}
 }
 
@@ -465,6 +497,10 @@ func makeHistoryRecord(key, runID string, activity history.Activity, spans []his
 	return HistoryRecord{Key: key, RunID: runID, ID: activity.ID, Timestamp: activity.Timestamp, Src: activity.Src, Client: client, ClientLabel: activity.ClientLabel, Model: activity.Model, Task: activity.Task, Route: activity.Route, RequestPath: activity.RequestPath, Status: activity.ResponseStatus, DurationMS: activity.DurationMS, Tokens: HistoryTokens{CacheTokens: activity.Tokens.CacheTokens, DraftTokens: activity.Tokens.DraftTokens, DraftAccTokens: activity.Tokens.DraftAccTokens, DraftRounds: activity.Tokens.DraftRounds, InputTokens: activity.Tokens.InputTokens, OutputTokens: activity.Tokens.OutputTokens, ReasoningTokens: activity.Tokens.ReasoningTokens, PromptPerSecond: activity.Tokens.PromptPerSecond, TokensPerSecond: activity.Tokens.TokensPerSecond}, CaptureID: activity.CaptureID, HasCapture: activity.HasCapture, CausedLoad: linkLoad(activity, spans, runID)}
 }
 
+func historyLoadView(row history.Load) HistoryLoad {
+	return HistoryLoad{Key: row.Key, RunID: row.RunID, Model: row.Model, Name: row.Name, StartedAt: row.StartedAt, ReadyAt: row.ReadyAt, DurationMS: row.DurationMS}
+}
+
 func (s *HistoryService) Get(filter HistoryFilter) HistoryPage {
 	s.mu.Lock()
 	items := make(map[string]history.Activity, len(s.records))
@@ -484,7 +520,22 @@ func (s *HistoryService) Get(filter HistoryFilter) HistoryPage {
 		}
 		records = append(records, record)
 	}
-	modelList, clientList := sortedKeys(models), sortedKeys(clients)
+	s.mu.Lock()
+	loadRows := make([]history.Load, 0, len(s.loads))
+	for _, row := range s.loads {
+		loadRows = append(loadRows, row)
+	}
+	s.mu.Unlock()
+	loads := make([]HistoryLoad, 0, len(loadRows))
+	for _, row := range loadRows {
+		at := row.ReadyAt
+		if filter.Model != "" && row.Model != filter.Model || !filter.From.IsZero() && at.Before(filter.From) || !filter.To.IsZero() && at.After(filter.To) {
+			continue
+		}
+		loads = append(loads, historyLoadView(row))
+		models[row.Model] = true
+	}
+	clientList := sortedKeys(clients)
 	statusList := make([]int, 0, len(statuses))
 	for status := range statuses {
 		statusList = append(statusList, status)
@@ -496,7 +547,9 @@ func (s *HistoryService) Get(filter HistoryFilter) HistoryPage {
 		}
 		return records[i].Timestamp.After(records[j].Timestamp)
 	})
-	page := HistoryPage{Total: len(records), Models: modelList, Clients: clientList, Statuses: statusList}
+	sort.SliceStable(loads, func(i, j int) bool { return loads[i].ReadyAt.After(loads[j].ReadyAt) })
+	modelList := sortedKeys(models)
+	page := HistoryPage{Total: len(records), Loads: loads, Models: modelList, Clients: clientList, Statuses: statusList}
 	if filter.Limit <= 0 || filter.Limit > len(records) {
 		filter.Limit = len(records)
 	}

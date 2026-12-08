@@ -28,6 +28,7 @@ import (
 	fitcheck "github.com/packstring/packstring/internal/fit"
 	flagcatalogue "github.com/packstring/packstring/internal/flags"
 	"github.com/packstring/packstring/internal/gpu"
+	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/lanes"
 	"github.com/packstring/packstring/internal/library"
 	"github.com/packstring/packstring/internal/logstore"
@@ -142,18 +143,28 @@ type GPUFit struct {
 // LibraryModel is one compatible model.
 type LibraryModel struct {
 	library.Entry
-	Arch             string   `json:"arch"`
-	Params           string   `json:"params"`
-	Quant            string   `json:"quant"`
-	MaxCtx           int      `json:"maxCtx"`
-	NeedMiB          int      `json:"needMiB"` // one GPU, defaultCtx, f16 KV, flash attention
-	Fits             []GPUFit `json:"fits"`
-	RecommendedSplit []int    `json:"recommendedSplit,omitempty"`
-	SplitFits        []GPUFit `json:"splitFits,omitempty"`
-	Overall          string   `json:"overall"`
-	InConfig         []string `json:"inConfig"` // llama-swap model IDs already using this file
-	Layers           int      `json:"layers"`
-	Experts          int      `json:"experts"` // MoE expert count; 0 for dense models
+	Arch                string                    `json:"arch"`
+	Params              string                    `json:"params"`
+	Quant               string                    `json:"quant"`
+	MaxCtx              int                       `json:"maxCtx"`
+	NeedMiB             int                       `json:"needMiB"` // one GPU, defaultCtx, f16 KV, flash attention
+	Fits                []GPUFit                  `json:"fits"`
+	RecommendedSplit    []int                     `json:"recommendedSplit,omitempty"`
+	SplitFits           []GPUFit                  `json:"splitFits,omitempty"`
+	Overall             string                    `json:"overall"`
+	InConfig            []string                  `json:"inConfig"` // llama-swap model IDs already using this file
+	Layers              int                       `json:"layers"`
+	Experts             int                       `json:"experts"` // MoE expert count; 0 for dense models
+	DriveKind           string                    `json:"driveKind"`
+	DriveBus            string                    `json:"driveBus"`
+	DriveVolume         string                    `json:"driveVolume,omitempty"`
+	StorageWarning      string                    `json:"storageWarning,omitempty"`
+	SlotSavePath        string                    `json:"slotSavePath,omitempty"`
+	SlotSaveAdvice      string                    `json:"slotSaveAdvice,omitempty"`
+	LookupMiB           int                       `json:"lookupMiB,omitempty"`
+	LookupPatterns      []string                  `json:"lookupPatterns,omitempty"`
+	UnknownLargeTensors []estimator.UnknownTensor `json:"unknownLargeTensors,omitempty"`
+	KV                  estimator.KVEstimate      `json:"kv"`
 }
 
 // Hidden is a .gguf the library won't offer, and why.
@@ -401,6 +412,8 @@ func (m *ModelsService) cachedInfo(path string) infoEntry {
 	e.info, e.err = estimator.Info(path)
 	if e.err == nil && e.info.Type == "model" {
 		if est, err := estimator.Estimate(estimator.Request{Model: path, Ctx: min(defaultCtx, max(e.info.MaxCtx, 512)), FlashAttn: true}); err == nil && len(est.PerGPUMiB) > 0 {
+			e.info.RAMMiB = est.RAMMiB
+			e.info.FullOnGPU = est.FullOnGPU
 			e.need = est.PerGPUMiB[0]
 		}
 	}
@@ -579,6 +592,7 @@ func (m *ModelsService) Library() LibraryView {
 		}
 	}
 	used := m.modelsInConfig()
+	commands := m.modelCommandsByPath()
 	loaded := m.loadedOn()
 	for _, e := range library.Scan(roots) {
 		ie := m.cachedInfo(e.Path)
@@ -596,7 +610,18 @@ func (m *ModelsService) Library() LibraryView {
 		lm := LibraryModel{
 			Entry: e, Arch: ie.info.Arch, Params: ie.info.Parameters, Quant: ie.info.Quant,
 			MaxCtx: ie.info.MaxCtx, NeedMiB: ie.need, InConfig: used[strings.ToLower(e.Path)],
-			Layers: ie.info.Layers, Experts: ie.info.ExpertCount,
+			Layers: ie.info.Layers, Experts: ie.info.ExpertCount, LookupMiB: ie.info.LookupMiB,
+			LookupPatterns: ie.info.LookupPatterns, UnknownLargeTensors: ie.info.UnknownLargeTensors, KV: ie.info.KV,
+		}
+		storage := library.StorageForPath(e.Path)
+		lm.DriveKind, lm.DriveBus, lm.DriveVolume = string(storage.Kind), storage.Bus, storage.Volume
+		lm.StorageWarning = library.StorageWarning(storage, "", 0)
+		if c, ok := commands[libraryPathKey(e.Path)]; ok {
+			if warning := library.StorageWarning(storage, c.LazyMode, c.CPUMoE); warning != "" {
+				lm.StorageWarning = warning
+			}
+			lm.SlotSavePath = c.SlotSavePath
+			lm.SlotSaveAdvice = library.SlotSaveAdvice(c.SlotSavePath)
 		}
 		best := FitTooBig
 		rank := map[string]int{FitNow: 0, FitTight: 1, FitWhenFree: 2, FitOthers: 3, FitSplit: 4, FitTooBig: 5}
@@ -642,6 +667,26 @@ func (m *ModelsService) Library() LibraryView {
 		v.Models = append(v.Models, lm)
 	}
 	return v
+}
+
+func (m *ModelsService) modelCommandsByPath() map[string]lanes.Cmd {
+	out := map[string]lanes.Cmd{}
+	d, err := m.loadConfig()
+	if err != nil {
+		return out
+	}
+	models, err := configstore.Models(d.Text)
+	if err != nil {
+		return out
+	}
+	global := configstore.GlobalMacros(d.Text)
+	for _, model := range models {
+		c := lanes.Parse(lanes.Expand(model.Cmd, model.ID, model.Macros, global))
+		if c.Model != "" {
+			out[libraryPathKey(c.Model)] = c
+		}
+	}
+	return out
 }
 
 func libraryPathKey(p string) string { return strings.ToLower(filepath.Clean(p)) }
@@ -1205,8 +1250,18 @@ type PlaceRequest struct {
 	Backend         string `json:"backend"`
 	Ctx             int    `json:"ctx"`
 	CPUExpertLayers int    `json:"cpuExpertLayers"` // MoE expert layers kept in system RAM
-	KV              string `json:"kv"`              // f16 | q8_0 | q4_0
-	FlashAttn       string `json:"flashAttn"`       // on | off | auto
+	CPUExperts      bool   `json:"cpuExperts"`      // all MoE experts kept in system RAM
+	MoeCacheMiB     int    `json:"moeCacheMiB"`     // GPU cache for CPU-resident MoE experts
+	CacheRamMiB     int    `json:"cacheRamMiB"`     // prompt cache; 0 is off when CacheRamSet is true
+	CacheRamSet     bool   `json:"cacheRamSet"`
+	LoadMode        string `json:"loadMode"`  // auto | none | mmap | mlock | mmap+mlock | dio
+	LazyMode        string `json:"lazyMode"`  // on | auto | off
+	FitTarget       string `json:"fitTarget"` // comma-separated MiB margin per device
+	KV              string `json:"kv"`        // f16 | q8_0 | q4_0
+	DraftKV         string `json:"draftKV"`   // draft-model K cache type
+	DraftKVV        string `json:"draftKVV"`  // draft-model V cache type
+	SpecType        string `json:"specType"`  // e.g. draft-mtp
+	FlashAttn       string `json:"flashAttn"` // on | off | auto
 	ExtraArgs       string `json:"extraArgs"`
 	Preset          string `json:"preset"` // named preset applied after placement flags
 	ID              string `json:"id"`     // "" = derive from the file name
@@ -1230,19 +1285,92 @@ type GPUNeed struct {
 
 // PlacePlan is what Add would write, shown live in the form.
 type PlacePlan struct {
-	ID          string            `json:"id"`
-	Backend     string            `json:"backend"`
-	BuildReason string            `json:"buildReason"`
-	Cmd         string            `json:"cmd"`
-	Env         []string          `json:"env"`
-	Needs       []GPUNeed         `json:"needs"`
-	Issues      []placement.Issue `json:"issues"`
-	MaxCtx      int               `json:"maxCtx"`
-	Correction  string            `json:"correction"`
-	Routing     string            `json:"routing"` // current routing mode
-	CanAdd      bool              `json:"canAdd"`
-	newModel    configstore.NewModel
-	pools       map[string]int
+	ID             string            `json:"id"`
+	Backend        string            `json:"backend"`
+	BuildReason    string            `json:"buildReason"`
+	Cmd            string            `json:"cmd"`
+	Env            []string          `json:"env"`
+	Needs          []GPUNeed         `json:"needs"`
+	Issues         []placement.Issue `json:"issues"`
+	MaxCtx         int               `json:"maxCtx"`
+	Correction     string            `json:"correction"`
+	LoadMode       string            `json:"loadMode"`
+	LoadModeReason string            `json:"loadModeReason"`
+	Routing        string            `json:"routing"` // current routing mode
+	RAMCommitMiB   int               `json:"ramCommitMiB"`
+	RAMMappedMiB   int               `json:"ramMappedMiB"`
+	RAMSharedMiB   int               `json:"ramSharedMiB"`
+	RAMNeedMiB     int               `json:"ramNeedMiB"`
+	RAMPoolMiB     int               `json:"ramPoolMiB"`
+	RAMStatus      string            `json:"ramStatus"`
+	CanAdd         bool              `json:"canAdd"`
+	newModel       configstore.NewModel
+	pools          map[string]int
+}
+
+// addLookupFlags makes the safety-critical lookup placement explicit. The
+// catalogue is authoritative: an unchecked build gets a message, while a
+// checked build that cannot do the placement is rejected before preview.
+func addLookupFlags(extra string, info estimator.Result, bv BackendView, issue func(string, string)) string {
+	if len(info.LookupPatterns) == 0 {
+		return extra
+	}
+	if !bv.FlagsChecked {
+		issue("info", "this model has a lookup table; Packstring will add CPU placement and explicit lazy loading after the build's --help has been checked")
+		return extra
+	}
+	if len(bv.Flags) == 0 {
+		issue("error", "this model has a lookup table, but Packstring could not read the build's flag catalogue; CPU placement was not generated")
+		return extra
+	}
+	flag := func(names ...string) string {
+		for _, name := range names {
+			if bv.Flags.Has(name) {
+				return name
+			}
+		}
+		return ""
+	}
+	override := flag("-ot", "--override-tensor")
+	lazy := flag("--lazy-mode", "-lzm")
+	if override == "" {
+		issue("error", "this build cannot keep lookup tables on the CPU because it has no -ot/--override-tensor flag")
+	}
+	if lazy == "" {
+		issue("error", "this build cannot select lazy loading for lookup tables because it has no --lazy-mode flag")
+	}
+	parsed := lanes.Parse("llama-server " + extra)
+	mode := "mmap"
+	if v := parsed.LoadMode; v != "" && v != "auto" {
+		mode = v
+	}
+	lazyMode := "on"
+	if v := parsed.LazyMode; v != "" && v != "auto" {
+		lazyMode = v
+	}
+	if override != "" {
+		patterns := make([]string, 0, len(info.LookupPatterns))
+		for _, pattern := range info.LookupPatterns {
+			patterns = append(patterns, estimator.LookupOverride(pattern))
+		}
+		extra = strings.TrimSpace(extra + " " + override + " " + quoteArg(strings.Join(patterns, ",")))
+	}
+	if lazy != "" && (parsed.LazyMode == "" || parsed.LazyMode == "auto") {
+		extra = strings.TrimSpace(extra + " " + lazy + " " + quoteArg(lazyMode))
+	}
+	if modern := flag("--load-mode", "-lm"); modern != "" {
+		if parsed.LoadMode == "" || parsed.LoadMode == "auto" {
+			extra = strings.TrimSpace(extra + " " + modern + " " + quoteArg(mode))
+		}
+	} else {
+		legacy := map[string]string{"mmap": "--mmap", "none": "--no-mmap", "dio": "--direct-io"}[mode]
+		if legacy == "" || !bv.Flags.Has(legacy) {
+			issue("error", "this build cannot select mmap loading for lookup tables")
+		} else {
+			extra = strings.TrimSpace(extra + " " + legacy)
+		}
+	}
+	return extra
 }
 
 var idUnsafe = strings.NewReplacer(" ", "-", "_", "-", ".", "-", "/", "-", `\`, "-", ":", "-")
@@ -1262,6 +1390,42 @@ func suggestID(file string, taken map[string]bool) string {
 		id = fmt.Sprintf("%s-%d", base, n)
 	}
 	return id
+}
+
+func (m *ModelsService) loadModeCommitTight(model string) bool {
+	if m == nil || m.lanes == nil || m.lanes.hostProbe == nil {
+		return false // Linux and an unavailable probe have no evidence to use.
+	}
+	stats, err := m.lanes.hostProbe.Commit()
+	if err != nil {
+		return false
+	}
+	info := m.cachedInfo(model)
+	if info.err != nil || info.info.CommitMiB <= 0 {
+		return false
+	}
+	result := hostmem.Check(stats, uint64(info.info.CommitMiB)<<20, hostmem.CommitMarginMiB<<20, hostmem.SmallPageFileMiB<<20)
+	return result.State != hostmem.CommitOK
+}
+
+func (m *ModelsService) defaultLoadMode(r PlaceRequest, build BackendView) (string, string) {
+	info := m.cachedInfo(r.Model)
+	extra := lanes.Parse("llama-server " + strings.TrimSpace(r.ExtraArgs))
+	cpuExperts := r.CPUExperts || r.CPUExpertLayers > 0 || extra.CPUMoEAll || extra.CPUMoE > 0
+	partial := false
+	if extra.Has("gpuLayers") && extra.GPULayers >= 0 && info.info.Layers > 0 {
+		partial = extra.GPULayers < info.info.Layers
+	}
+	modern := build.FlagsChecked && (build.Flags.Has("--load-mode") || build.Flags.Has("-lm"))
+	fullyOffloaded := info.err == nil && !cpuExperts && !partial
+	return lanes.DefaultLoadMode(lanes.LoadModeInput{
+		ModernSupported: modern,
+		FullyGPUOffload: fullyOffloaded,
+		CPUExperts:      cpuExperts,
+		LookupTable:     info.info.LookupTable || len(info.info.LookupPatterns) > 0,
+		CommitTight:     m.loadModeCommitTight(r.Model),
+		ModelInfoKnown:  info.err == nil,
+	})
 }
 
 // Plan works out the cmd, env, VRAM per GPU and problems for a placement.
@@ -1300,6 +1464,14 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 		issue("error", "CPU expert layers can't be negative")
 		return p
 	}
+	if r.MoeCacheMiB < 0 {
+		issue("error", "MoE cache size can't be negative")
+		return p
+	}
+	if r.CacheRamMiB < 0 {
+		issue("error", "prompt cache size can't be negative")
+		return p
+	}
 	for _, gi := range r.GPUs {
 		g, ok := byIdx[gi]
 		if !ok {
@@ -1326,7 +1498,7 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 			cpuMoE = cpuMoEFromArgs(lanes.Split(r.ExtraArgs))
 		}
 		var selected *BackendView
-		selected, p.BuildReason = m.selectBuildForGPUs(views, r.Model, selectedGPUs(all, r.GPUs), benchPresetForSelection(), cpuMoE)
+		selected, p.BuildReason = m.selectBuildForGPUs(views, r.Model, selectedGPUs(all, r.GPUs), benchPresetForSelection(), cpuMoE, r.MoeCacheMiB > 0)
 		if selected == nil && m.lanes.serviceMode() {
 			for _, view := range views {
 				if strings.Contains(view.Error, "device names couldn't be confirmed from the service") {
@@ -1372,13 +1544,49 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 		}
 		devs = append(devs, name)
 	}
+	if strings.TrimSpace(r.LoadMode) == "" {
+		r.LoadMode, p.LoadModeReason = m.defaultLoadMode(r, bv)
+	} else {
+		p.LoadModeReason = "explicit load mode"
+	}
+	p.LoadMode = r.LoadMode
 
 	extra := strings.TrimSpace(r.ExtraArgs)
+	appendValue := func(flag, value string) {
+		if strings.TrimSpace(value) != "" {
+			extra = strings.TrimSpace(extra + " " + flag + " " + quoteArg(value))
+		}
+	}
+	// Do not emit a modern flag until --help has confirmed a spelling. The
+	// translation below handles older mmap builds; an unchecked build gets no
+	// load-mode flag rather than an unsupported direct-I/O switch.
+	if bv.FlagsChecked && (bv.Flags.Has("--load-mode") || bv.Flags.Has("-lm") || bv.Flags.Has("--mmap") || bv.Flags.Has("--no-mmap")) {
+		appendValue("--load-mode", r.LoadMode)
+	}
+	appendValue("--lazy-mode", r.LazyMode)
+	appendValue("--fit-target", r.FitTarget)
+	if r.CPUExperts {
+		extra = strings.TrimSpace(extra + " --cpu-moe")
+	}
+	if r.MoeCacheMiB > 0 {
+		appendValue("--moe-cache-mib", fmt.Sprint(r.MoeCacheMiB))
+	}
+	appendValue("--spec-type", r.SpecType)
+	appendValue("--spec-draft-type-k", r.DraftKV)
+	appendValue("--spec-draft-type-v", r.DraftKVV)
 	if r.CPUExpertLayers > 0 {
 		// llama-server's flag is -ncmoe / --n-cpu-moe; "--ncmoe" doesn't exist
 		// and would stop the model from starting.
 		extra = strings.TrimSpace(fmt.Sprintf("--n-cpu-moe %d %s", r.CPUExpertLayers, extra))
 	}
+	cacheRam := r.CacheRamMiB
+	if !r.CacheRamSet && cacheRam == 0 {
+		cacheRam = estimator.DefaultCacheRamMiB
+	}
+	// Always make the cache budget visible to llama.cpp and to the host pool.
+	extra = strings.TrimSpace(fmt.Sprintf("--cache-ram %d %s", cacheRam, extra))
+	lookupInfo := m.cachedInfo(r.Model).info
+	extra = addLookupFlags(extra, lookupInfo, bv, issue)
 	if r.MMProj != "" {
 		extra = strings.TrimSpace("--mmproj " + quoteArg(r.MMProj) + " " + extra)
 	}
@@ -1403,6 +1611,9 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 			return p
 		}
 	}
+	// Older llama.cpp builds only understand the deprecated mmap switches. Keep
+	// a form or preset's explicit load mode usable there.
+	p.Cmd = lanes.TranslateLoadMode(p.Cmd, bv.Flags)
 	// Packstring-created models emit the load verbosity needed for the memory
 	// breakdown. Existing models are changed only through their preview action.
 	p.Cmd, err = lanes.RewriteLogVerbosity(p.Cmd, 4)
@@ -1426,6 +1637,17 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 	if effective.FlashAttn != "" {
 		effectiveFlash = effective.FlashAttn
 	}
+	effectiveLoadMode := effective.LoadMode
+	effectiveCacheRam := cacheRam
+	if effective.HasCacheRam() {
+		effectiveCacheRam = effective.CacheRam
+	}
+	physicalVRAM := make([]int, 0, len(r.GPUs))
+	sharedGPU := make([]bool, 0, len(r.GPUs))
+	for _, gi := range r.GPUs {
+		physicalVRAM = append(physicalVRAM, byIdx[gi].TotalMiB)
+		sharedGPU = append(sharedGPU, byIdx[gi].Integrated)
+	}
 	if bv.FlagsChecked && len(bv.Flags) > 0 {
 		if unknown := flagcatalogue.Unknown(lanes.Split(p.Cmd), bv.Flags); len(unknown) > 0 {
 			issue("warning", fmt.Sprintf("this build doesn't know %s; llama-server will refuse to start", strings.Join(unknown, ", ")))
@@ -1434,13 +1656,17 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 
 	est, err := estimator.Estimate(estimator.Request{
 		Model: r.Model, MMProj: r.MMProj, Ctx: effectiveCtx, KVTypeK: effectiveKVK, KVTypeV: effectiveKVV,
-		FlashAttn: effectiveFlash != "off", Split: pl.TensorSplit,
+		FlashAttn: effectiveFlash != "off", Split: pl.TensorSplit, Backend: bv.Framework, LoadMode: effectiveLoadMode,
+		CacheRam: effectiveCacheRam, CacheRamSet: true, CPUExperts: effective.CPUMoEAll, CPUExpertLayers: effective.CPUMoE,
+		GPUVRAMMiB: physicalVRAM, GPUShared: sharedGPU,
 	})
 	if err != nil {
 		issue("error", "estimate: "+err.Error())
 		return p
 	}
 	if r.CPUExpertLayers > 0 {
+		// The estimator now moves the expert tensors itself; this only rejects
+		// a count llama-server would refuse.
 		layers, perLayer, expertErr := estimator.ExpertLayers(r.Model)
 		if expertErr != nil {
 			issue("error", "CPU expert layers: "+expertErr.Error())
@@ -1450,15 +1676,9 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 			issue("error", fmt.Sprintf("CPU expert layers must be between 0 and %d for this model", layers))
 			return p
 		}
-		for i := range est.PerGPUMiB {
-			removed := r.CPUExpertLayers * perLayer
-			if len(pl.TensorSplit) > 1 && i < len(pl.TensorSplit) {
-				removed = removed * pl.TensorSplit[i] / max(sum(pl.TensorSplit), 1)
-			} else if len(est.PerGPUMiB) > 1 {
-				removed /= len(est.PerGPUMiB) // no explicit split: share it across the GPUs
-			}
-			est.PerGPUMiB[i] = max(est.PerGPUMiB[i]-removed, 0)
-		}
+	}
+	for i, cache := range tune.CacheAllocation(r.MoeCacheMiB, pl.TensorSplit, len(est.PerGPUMiB)) {
+		est.PerGPUMiB[i] += cache
 	}
 	backend := bv.Framework
 	if backend == "" {
@@ -1516,6 +1736,32 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 		}
 		p.Needs = append(p.Needs, n)
 	}
+	if ramPool, ok := m.lanes.ramPoolMiB(); ok {
+		if existing, present := configstore.CapacityPools(d.Text)["ram"]; present && existing > 0 {
+			ramPool = existing
+		}
+		p.RAMPoolMiB = ramPool
+		p.RAMCommitMiB, p.RAMMappedMiB, p.RAMSharedMiB = est.CommitMiB, est.MappedMiB, est.SharedMiB
+		// Mapped pages are shared by models that use the same resolved file.
+		// Reserve only the new file contribution in this model's capacity entry.
+		mappedDelta := max(m.ramMappedReservations(d.Text, r.Model)-m.ramMappedReservations(d.Text, ""), 0)
+		p.RAMMappedMiB = mappedDelta
+		p.RAMNeedMiB = est.CommitMiB + mappedDelta + est.SharedMiB
+		p.RAMStatus = fitcheck.Fits
+		used := m.ramReservations(d.Text)
+		if !hostmem.PoolFits(uint64(max(used, 0)), uint64(max(p.RAMNeedMiB, 0)), uint64(max(ramPool, 0))) {
+			p.RAMStatus = fitcheck.WontFit
+			issue("error", fmt.Sprintf("host RAM reservation needs %.1f GiB, but existing model reservations leave only %.1f GiB of the %.1f GiB commit pool", gib(p.RAMNeedMiB), gib(max(ramPool-used, 0)), gib(ramPool)))
+		}
+		pools["ram"] = ramPool
+		caps["ram"] = p.RAMNeedMiB
+		if !hostmemMappedFits(m.lanes, m.ramMappedReservations(d.Text, r.Model)) {
+			issue("warning", "mapped model pages would use most of physical RAM; Windows can reclaim them, but loading may page")
+		}
+		if strings.Contains(strings.ToLower(r.LoadMode), "mlock") && !hostmemLockedFits(m.lanes, m.lockedRAMReservations(d.Text)+p.RAMNeedMiB) {
+			issue("error", "--mlock would keep more model memory resident than the physical-RAM reserve allows")
+		}
+	}
 
 	switch p.Routing {
 	case "", "capacity":
@@ -1550,6 +1796,80 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 }
 
 func gib(mib int) float64 { return float64(mib) / 1024 }
+
+// ramReservations reads the reservations already written by Packstring. The
+// capacity router sums these entries, so the second model in a shared-file
+// test is correctly rejected when the commit pool would be exceeded.
+func (m *ModelsService) ramReservations(src string, exclude ...string) int {
+	models, err := configstore.Models(src)
+	if err != nil {
+		return 0
+	}
+	total := 0
+	for _, model := range models {
+		if len(exclude) > 0 && model.ID == exclude[0] {
+			continue
+		}
+		total += max(model.Capacities["ram"], 0)
+	}
+	return total
+}
+
+// ramMappedReservations is separate from commit reservations because mapped
+// pages are shared by resolved file path. It intentionally only sums models
+// that can be inspected; an unavailable model is not invented into the pool.
+func (m *ModelsService) ramMappedReservations(src, includePath string, exclude ...string) int {
+	models, err := configstore.Models(src)
+	if err != nil {
+		return 0
+	}
+	seen := map[string]bool{}
+	var files []estimator.MappedFile
+	add := func(path string, c lanes.Cmd) {
+		path = estimator.ResolvedPath(path)
+		if path == "" || path == "." || seen[path] {
+			return
+		}
+		r, err := estimator.Estimate(estimator.Request{Model: c.Model, MMProj: c.MMProj, Ctx: c.Ctx, KVTypeK: c.KV, KVTypeV: c.KVV,
+			FlashAttn: c.FlashAttn != "off", Split: tuneSplit(c.TensorSplit), Backend: library.FrameworkOf(c.Binary), LoadMode: c.LoadMode,
+			Parallel: c.Parallel, CacheRam: c.CacheRam, CacheRamSet: c.HasCacheRam(), CPUExperts: c.CPUMoEAll, CPUExpertLayers: c.CPUMoE, OverrideTensor: c.OverrideTensor})
+		if err == nil {
+			seen[path] = true
+			files = append(files, estimator.MappedFile{Path: path, MiB: r.MappedMiB})
+		}
+	}
+	global := configstore.GlobalMacros(src)
+	for _, model := range models {
+		if len(exclude) > 0 && model.ID == exclude[0] {
+			continue
+		}
+		c := lanes.Parse(lanes.Expand(model.Cmd, model.ID, model.Macros, global))
+		if c.Model != "" {
+			add(c.Model, c)
+		}
+	}
+	if includePath != "" {
+		c := lanes.Parse("llama-server --model " + quoteArg(includePath))
+		add(includePath, c)
+	}
+	return estimator.UniqueMappedMiB(files)
+}
+
+func (m *ModelsService) lockedRAMReservations(src string) int {
+	models, err := configstore.Models(src)
+	if err != nil {
+		return 0
+	}
+	total := 0
+	global := configstore.GlobalMacros(src)
+	for _, model := range models {
+		c := lanes.Parse(lanes.Expand(model.Cmd, model.ID, model.Macros, global))
+		if strings.Contains(strings.ToLower(c.LoadMode), "mlock") {
+			total += max(model.Capacities["ram"], 0)
+		}
+	}
+	return total
+}
 
 func quoteArg(s string) string {
 	if strings.ContainsAny(s, " \t") {
