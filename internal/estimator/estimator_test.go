@@ -161,3 +161,12 @@ func TestExpertPatternMatchesOnlyRoutedExperts(t *testing.T) {
 		}
 	}
 }
+
+func TestUniqueMappedMiBSkipsEmptyPaths(t *testing.T) {
+	if ResolvedPath("") != "" {
+		t.Fatal("empty path resolved to a directory")
+	}
+	if got := UniqueMappedMiB([]MappedFile{{Path: "", MiB: 500}, {Path: "", MiB: 700}}); got != 0 {
+		t.Fatalf("empty paths counted: %d MiB", got)
+	}
+}

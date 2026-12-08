@@ -401,6 +401,9 @@ func mappedMiB(tensors []gguf.GGUFTensorInfo, cpuTensors []cpuTensor, mmap bool)
 // Symlink resolution is best effort because a model can be on a removable or
 // currently unavailable drive during import.
 func ResolvedPath(path string) string {
+	if path == "" {
+		return "" // filepath.Abs would turn this into the working directory
+	}
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
 	}
@@ -422,7 +425,7 @@ func UniqueMappedMiB(files []MappedFile) int {
 	total := 0
 	for _, file := range files {
 		path := ResolvedPath(file.Path)
-		if path == "." || seen[path] {
+		if path == "" || path == "." || seen[path] {
 			continue
 		}
 		seen[path] = true

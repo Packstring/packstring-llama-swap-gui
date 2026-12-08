@@ -1504,6 +1504,19 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 		issue("error", "estimate: "+err.Error())
 		return p
 	}
+	if r.CPUExpertLayers > 0 {
+		// The estimator now moves the expert tensors itself; this only rejects
+		// a count llama-server would refuse.
+		layers, perLayer, expertErr := estimator.ExpertLayers(r.Model)
+		if expertErr != nil {
+			issue("error", "CPU expert layers: "+expertErr.Error())
+			return p
+		}
+		if perLayer == 0 || r.CPUExpertLayers > layers {
+			issue("error", fmt.Sprintf("CPU expert layers must be between 0 and %d for this model", layers))
+			return p
+		}
+	}
 	backend := bv.Framework
 	if backend == "" {
 		backend = library.FrameworkOf(bv.Path)
@@ -1651,7 +1664,7 @@ func (m *ModelsService) ramMappedReservations(src, includePath string, exclude .
 	var files []estimator.MappedFile
 	add := func(path string, c lanes.Cmd) {
 		path = estimator.ResolvedPath(path)
-		if path == "." || seen[path] {
+		if path == "" || path == "." || seen[path] {
 			return
 		}
 		r, err := estimator.Estimate(estimator.Request{Model: c.Model, MMProj: c.MMProj, Ctx: c.Ctx, KVTypeK: c.KV, KVTypeV: c.KVV,
