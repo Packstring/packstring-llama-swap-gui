@@ -1,0 +1,14 @@
+# Hand-made fixture for the b11100 load-mode and MTP flag family.
+-lm,   --load-mode MODE                 model loading mode (default: auto)
+-lzm,  --lazy-mode MODE                 on-demand tensor reading mode (default: auto)
+-fitt, --fit-target MiB0,MiB1,...       target margin per device for --fit (default: 1024)
+-cmoe, --cpu-moe                        keep all Mixture of Experts weights in the CPU
+--moe-cache-mib N                       GPU cache size in MiB for CPU-resident MoE experts (default: 0)
+--spec-type TYPE                        speculative decoding type (default: none)
+--spec-draft-type-k, -ctkd, --cache-type-k-draft TYPE
+                                        KV cache data type for K for the draft model (default: f16)
+--spec-draft-type-v, -ctvd, --cache-type-v-draft TYPE
+                                        KV cache data type for V for the draft model (default: f16)
+--mmap, --no-mmap                       deprecated load-mode spelling
+-dio,  --direct-io, -ndio, --no-direct-io
+                                        deprecated direct-io spelling

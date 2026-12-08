@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/packstring/packstring/internal/flags"
 )
 
 // ErrMacroDevice means --device is set through a macro, so Packstring can't
@@ -102,6 +104,15 @@ var splitFlags = map[string]bool{
 // device: --device becomes dev (added after the binary if missing), split
 // flags are removed, and with newBinary != "" the binary is replaced.
 func Retarget(raw, dev, newBinary string) (string, error) {
+	return RetargetForBuild(raw, dev, newBinary, nil)
+}
+
+// RetargetForBuild also adapts load-mode flags to the selected binary.
+func RetargetForBuild(raw, dev, newBinary string, target flags.Catalogue) (string, error) {
+	return retarget(raw, dev, newBinary, target)
+}
+
+func retarget(raw, dev, newBinary string, target flags.Catalogue) (string, error) {
 	sp := spans(raw)
 	if len(sp) == 0 {
 		return "", errors.New("empty cmd")
@@ -159,7 +170,7 @@ func Retarget(raw, dev, newBinary string) (string, error) {
 	for _, e := range edits {
 		out = out[:e.start] + e.text + out[e.end:]
 	}
-	return out, nil
+	return TranslateLoadMode(out, target), nil
 }
 
 // RewriteChatTemplate replaces optional template flags while preserving the
@@ -289,6 +300,15 @@ func RewriteDevices(raw string, devices []string) (string, error) {
 // preserving split and tuning flags. It is used when a measured backend is
 // selected for a model that spans more than one GPU.
 func RetargetDevices(raw string, devices []string, newBinary string) (string, error) {
+	return RetargetDevicesForBuild(raw, devices, newBinary, nil)
+}
+
+// RetargetDevicesForBuild is RetargetDevices with build-aware flag adaptation.
+func RetargetDevicesForBuild(raw string, devices []string, newBinary string, target flags.Catalogue) (string, error) {
+	return retargetDevices(raw, devices, newBinary, target)
+}
+
+func retargetDevices(raw string, devices []string, newBinary string, target flags.Catalogue) (string, error) {
 	if strings.TrimSpace(newBinary) == "" {
 		return "", errors.New("binary path is empty")
 	}
@@ -300,7 +320,8 @@ func RetargetDevices(raw string, devices []string, newBinary string) (string, er
 	if len(sp) == 0 {
 		return "", errors.New("empty cmd")
 	}
-	return out[:sp[0].start] + quoteIfNeeded(newBinary) + out[sp[0].end:], nil
+	out = out[:sp[0].start] + quoteIfNeeded(newBinary) + out[sp[0].end:]
+	return TranslateLoadMode(out, target), nil
 }
 
 // RewriteLogVerbosity enables the load-time memory lines without disturbing

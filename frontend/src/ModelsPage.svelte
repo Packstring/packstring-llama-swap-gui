@@ -520,6 +520,14 @@
   let backendManual = $state(false);
   let ctx = $state(8192);
   let kv = $state('f16');
+  let loadMode = $state('');
+  let lazyMode = $state('');
+  let fitTarget = $state('');
+  let cpuExperts = $state(false);
+  let moeCacheMiB = $state(0);
+  let specType = $state('');
+  let draftKV = $state('');
+  let draftKVV = $state('');
   let flashAttn = $state('on');
 
   // Picking a preset fills the form's own fields, so the form shows what will
@@ -533,6 +541,14 @@
     if (k) kv = k;
     const fa = val('--flash-attn');
     if (fa) flashAttn = fa;
+    loadMode = val('--load-mode') ?? (opts.some((o) => o.flag === '--mmap') ? 'mmap' : opts.some((o) => o.flag === '--no-mmap') ? 'none' : opts.some((o) => o.flag === '--direct-io') ? 'dio' : '');
+    lazyMode = val('--lazy-mode') ?? '';
+    fitTarget = val('--fit-target') ?? '';
+    cpuExperts = opts.some((o) => o.flag === '--cpu-moe');
+    moeCacheMiB = Number(val('--moe-cache-mib') || 0);
+    specType = val('--spec-type') ?? '';
+    draftKV = val('--spec-draft-type-k') ?? '';
+    draftKVV = val('--spec-draft-type-v') ?? '';
   }
   let vision = $state(true);
   let extraArgs = $state('--jinja');
@@ -587,6 +603,14 @@
     if (selGPUs.length === 2) share = defaultShare();
     backend = '';
     backendManual = false;
+    loadMode = '';
+    lazyMode = '';
+    fitTarget = '';
+    cpuExperts = false;
+    moeCacheMiB = 0;
+    specType = '';
+    draftKV = '';
+    draftKVV = '';
     presetName = 'Chat';
     loadSwitchOptions(m.inConfig ?? []);
     benchGPU = (m.fits ?? []).find((f) => f.status === 'fits')?.gpu ?? (m.fits ?? [])[0]?.gpu ?? gpus[0]?.index ?? null;
@@ -641,6 +665,14 @@
           backend: backendManual ? backend : '',
           ctx,
           kv,
+          loadMode,
+          lazyMode,
+          fitTarget,
+          cpuExperts,
+          moeCacheMiB,
+          specType,
+          draftKV,
+          draftKVV,
           flashAttn,
           extraArgs,
           cpuExpertLayers: loadCPUMoE,
@@ -1572,6 +1604,42 @@
             <span class="lbl">KV cache</span>
             <select bind:value={kv}><option>f16</option><option>q8_0</option><option>q4_0</option></select>
           </label>
+          <label class="field">
+            <span class="lbl">Model loading</span>
+            <select bind:value={loadMode}>
+              <option value="">llama.cpp default</option><option value="auto">Automatic</option><option value="mmap">Memory-map</option><option value="none">No special loading</option><option value="mlock">Keep model in RAM</option><option value="mmap+mlock">Memory-map and keep in RAM</option><option value="dio">Direct I/O</option>
+            </select>
+            <span class="muted small">Controls how the model file is read. The setting is translated for older builds.</span>
+          </label>
+          <label class="field">
+            <span class="lbl">Lazy tensor reading</span>
+            <select bind:value={lazyMode}>
+              <option value="">llama.cpp default</option><option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option>
+            </select>
+            <span class="muted small">Read very large tensors from disk only when needed.</span>
+          </label>
+          <label class="field">
+            <span class="lbl">Fit margin per GPU (MiB)</span>
+            <input bind:value={fitTarget} placeholder="llama.cpp default, e.g. 1024,512" />
+            <span class="muted small">Extra space llama.cpp leaves when fitting layers. One value applies to every GPU.</span>
+          </label>
+          {#if selected.experts > 0}
+            <label class="field check"><input type="checkbox" bind:checked={cpuExperts} /> Keep all MoE experts in system RAM <code>--cpu-moe</code></label>
+            <label class="field">
+              <span class="lbl">MoE GPU cache (MiB)</span>
+              <input class="num" type="number" min="0" bind:value={moeCacheMiB} />
+              <span class="muted small">GPU cache reserved for experts kept in system RAM.</span>
+            </label>
+          {/if}
+          <label class="field">
+            <span class="lbl">Speculative decoding</span>
+            <select bind:value={specType}><option value="">Disabled / model default</option><option value="draft-mtp">MTP draft model</option></select>
+            <span class="muted small">Uses a draft model to propose several tokens at once; the model must provide a compatible MTP head.</span>
+          </label>
+          {#if specType}
+            <label class="field"><span class="lbl">Draft K cache</span><input bind:value={draftKV} placeholder="f16" /></label>
+            <label class="field"><span class="lbl">Draft V cache</span><input bind:value={draftKVV} placeholder="f16" /></label>
+          {/if}
           <label class="field">
             <span class="lbl">Flash attention</span>
             <select bind:value={flashAttn}><option>on</option><option>auto</option><option>off</option></select>
