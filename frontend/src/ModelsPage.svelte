@@ -1321,6 +1321,17 @@
       {:else}
         <h3 class="ellipsis" title={selected.path}>{selected.name}</h3>
         <p class="muted small ellipsis" title={selected.path}>{selected.path}</p>
+        {#if selected.lookupMiB}
+          <p class="warn small model-memory-note">
+            This model has a {gib(selected.lookupMiB)} GiB lookup table. Packstring keeps it on the CPU and uses explicit mmap + lazy loading when the build supports those flags.
+          </p>
+        {/if}
+        {#each selected.unknownLargeTensors ?? [] as tensor}
+          <p class="warn small model-memory-note">This model has a {gib(tensor.miB)} GiB table named <code>{tensor.name}</code> that Packstring does not recognise yet.</p>
+        {/each}
+        {#if selected.kv?.recurrentLayers}
+          <p class="muted small model-memory-note">KV estimate: {selected.kv.fullAttentionLayers} full-attention layers, {selected.kv.slidingWindowLayers} sliding-window layers, and {selected.kv.recurrentLayers} recurrent layers.</p>
+        {/if}
         <section class="storage-box">
           <div class="row between wrap">
             <strong>Model storage</strong>
@@ -1928,6 +1939,7 @@
   .configured-name { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
   .configured-memory { flex-basis: 100%; font-variant-numeric: tabular-nums; }
   .config-warning { flex-basis: 100%; color: var(--warn); }
+  .model-memory-note { margin: 4px 0; }
   .switch-row { width: 100%; }
   .storage { margin-top: calc(-1 * var(--sp-1)); }
   .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); display: grid; place-items: center; z-index: 50; padding: var(--sp-4); }
