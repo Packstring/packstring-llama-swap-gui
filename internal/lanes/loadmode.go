@@ -29,11 +29,13 @@ func TranslateLoadMode(raw string, target flags.Catalogue) string {
 	sp := spans(raw)
 	var modernFlags, legacyFlags []occurrence
 	mode := ""
+	hasMmap, hasMlock := false, false
 	for i := 1; i < len(sp); i++ {
 		rawToken := raw[sp[i].start:sp[i].end]
 		name, value, eq := strings.Cut(rawToken, "=")
 		if name == "-lm" || name == "--load-mode" {
-			if !eq && i+1 < len(sp) {
+			// A missing value must not swallow the next flag as the mode.
+			if !eq && i+1 < len(sp) && !strings.HasPrefix(raw[sp[i+1].start:sp[i+1].end], "-") {
 				value = unquote(raw[sp[i+1].start:sp[i+1].end])
 				modernFlags = append(modernFlags, occurrence{sp[i].start, sp[i+1].end, name, value})
 				i++
@@ -46,15 +48,15 @@ func TranslateLoadMode(raw string, target flags.Catalogue) string {
 		kind := ""
 		switch name {
 		case "--mmap":
-			kind, mode = "mmap", "mmap"
+			kind, mode, hasMmap = "mmap", "mmap", true
 		case "--no-mmap":
-			kind, mode = "no-mmap", "none"
+			kind, mode, hasMmap = "no-mmap", "none", false
 		case "--direct-io", "-dio":
 			kind, mode = "direct-io", "dio"
 		case "--no-direct-io", "-ndio":
 			kind = "no-direct-io"
 		case "--mlock":
-			kind, mode = "mlock", "mlock"
+			kind, mode, hasMlock = "mlock", "mlock", true
 		}
 		if kind != "" {
 			legacyFlags = append(legacyFlags, occurrence{start: sp[i].start, end: sp[i].end, kind: kind})
@@ -62,6 +64,10 @@ func TranslateLoadMode(raw string, target flags.Catalogue) string {
 	}
 	if len(modernFlags) == 0 && len(legacyFlags) == 0 {
 		return raw
+	}
+	if len(modernFlags) == 0 && hasMmap && hasMlock {
+		// --mmap --mlock together is the modern mmap+mlock mode, not mlock alone.
+		mode = "mmap+mlock"
 	}
 
 	type edit struct {

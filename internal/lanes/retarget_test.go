@@ -84,6 +84,9 @@ func TestTranslateLoadModeAcrossBuilds(t *testing.T) {
 		{"old direct io to modern", "llama-server --direct-io --model m.gguf", "llama-server --load-mode dio --model m.gguf", modern},
 		{"modern none to old", "llama-server --load-mode none --model m.gguf", "llama-server --no-mmap --model m.gguf", legacy},
 		{"modern mlock to old", "llama-server --load-mode mmap+mlock --model m.gguf", "llama-server --mmap --mlock --model m.gguf", legacy},
+		{"old mmap mlock to modern", "llama-server --mmap --mlock --model m.gguf", "llama-server --load-mode mmap+mlock --model m.gguf", modern},
+		{"old mlock alone to modern", "llama-server --mlock --model m.gguf", "llama-server --load-mode mlock --model m.gguf", modern},
+		{"missing value keeps next flag", "llama-server --load-mode --model m.gguf", "llama-server --load-mode --model m.gguf", legacy},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

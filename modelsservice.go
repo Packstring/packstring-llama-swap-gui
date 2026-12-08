@@ -1401,8 +1401,8 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 		appendValue("--moe-cache-mib", fmt.Sprint(r.MoeCacheMiB))
 	}
 	appendValue("--spec-type", r.SpecType)
-	appendValue("--cache-type-k-draft", r.DraftKV)
-	appendValue("--cache-type-v-draft", r.DraftKVV)
+	appendValue("--spec-draft-type-k", r.DraftKV)
+	appendValue("--spec-draft-type-v", r.DraftKVV)
 	if r.CPUExpertLayers > 0 {
 		// llama-server's flag is -ncmoe / --n-cpu-moe; "--ncmoe" doesn't exist
 		// and would stop the model from starting.
