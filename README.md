@@ -18,6 +18,7 @@ Packstring does not replace llama-swap. It is not a chat app. Use a client such 
 - ROCm builds may need AMD's HIP SDK. Packstring adds its runtime folder to the model's PATH when it finds the SDK.
 - SYCL builds may need Intel's oneAPI Base Toolkit. Packstring finds `ONEAPI_ROOT` or the default `%ProgramFiles(x86)%\Intel\oneAPI` install and adds its runtime folders to the model's PATH. The Intel graphics driver still provides the Level Zero loader.
 - Estimates VRAM use, recommends placements, benchmarks backends, and provides per-model tuning.
+- Recognises lookup tables and hybrid-attention models from GGUF headers. Lookup tables stay on the CPU with explicit lazy mmap loading when the selected build advertises the required flags; unfamiliar large table-like tensors are called out on the model card.
 - Shows what a loaded model actually used on each GPU: weights, KV cache, compute buffers, draft or vision buffers, host RAM, and the pre-load estimate beside the measured total.
 - Splits each model's host estimate into Windows commit, file-mapped resident pages, and expected GPU shared-memory spill. GPU allocations are included in commit because WDDM backs them with system commit; mapped pages are shared once by resolved model path.
 - Adds a `ram` capacity pool beside the GPU pools. It is sized from the Windows commit limit minus configurable headroom, while mapped pages and `--mlock` are checked separately against physical RAM. Generated models always write an explicit `--cache-ram` (1024 MiB by default, 0 to disable).

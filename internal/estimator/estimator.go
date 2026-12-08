@@ -50,21 +50,26 @@ type Result struct {
 	PerGPUMiB []int `json:"perGPUMiB"` // in --device order
 	// CommitMiB includes WDDM-backed GPU allocations, host buffers, copied
 	// weights and --cache-ram. Mapped file pages are deliberately separate.
-	CommitMiB   int    `json:"commitMiB"`
-	MappedMiB   int    `json:"mappedMiB"`
-	SharedMiB   int    `json:"sharedMiB"`
-	RAMMiB      int    `json:"ramMiB"` // total host-pool reservation
-	CacheRamMiB int    `json:"cacheRamMiB"`
-	CacheRamSet bool   `json:"cacheRamSet"`
-	Arch        string `json:"arch"`
-	Name        string `json:"name"`
-	MaxCtx      int    `json:"maxCtx"` // model's trained context length
-	Layers      int    `json:"layers"`
-	ExpertCount int    `json:"expertCount"` // number of experts; zero for dense models
-	FullOnGPU   bool   `json:"fullOnGPU"`
-	Parameters  string `json:"parameters"` // e.g. "14.05 B"
-	Type        string `json:"type"`       // model | projector | adapter | imatrix
-	Quant       string `json:"quant"`      // e.g. "Q4_K_M"
+	CommitMiB           int             `json:"commitMiB"`
+	MappedMiB           int             `json:"mappedMiB"`
+	SharedMiB           int             `json:"sharedMiB"`
+	RAMMiB              int             `json:"ramMiB"` // total host-pool reservation
+	CacheRamMiB         int             `json:"cacheRamMiB"`
+	CacheRamSet         bool            `json:"cacheRamSet"`
+	Arch                string          `json:"arch"`
+	Name                string          `json:"name"`
+	MaxCtx              int             `json:"maxCtx"` // model's trained context length
+	Layers              int             `json:"layers"`
+	ExpertCount         int             `json:"expertCount"` // number of experts; zero for dense models
+	FullOnGPU           bool            `json:"fullOnGPU"`
+	Parameters          string          `json:"parameters"` // e.g. "14.05 B"
+	Type                string          `json:"type"`       // model | projector | adapter | imatrix
+	Quant               string          `json:"quant"`      // e.g. "Q4_K_M"
+	TensorRoles         []TensorRole    `json:"tensorRoles,omitempty"`
+	LookupMiB           int             `json:"lookupMiB,omitempty"`
+	LookupPatterns      []string        `json:"lookupPatterns,omitempty"`
+	UnknownLargeTensors []UnknownTensor `json:"unknownLargeTensors,omitempty"`
+	KV                  KVEstimate      `json:"kv"`
 }
 
 // overheadMiB covers the backend context and driver allocations the parser
@@ -104,10 +109,12 @@ func Info(path string) (Result, error) {
 	}
 	a := f.Architecture()
 	md := f.Metadata()
+	roles := analyzeRoles(f, 8192, gguf.GGMLTypeF16, gguf.GGMLTypeF16)
 	return Result{
 		Arch: a.Architecture, Name: md.Name, MaxCtx: int(a.MaximumContextLength),
 		Layers: int(a.BlockCount), ExpertCount: int(a.ExpertCount), Parameters: md.Parameters.String(),
-		Type: a.Type, Quant: quantLabel(f),
+		Type: a.Type, Quant: quantLabel(f), TensorRoles: roles.Roles, LookupMiB: roles.LookupMiB,
+		LookupPatterns: roles.LookupPatterns, UnknownLargeTensors: roles.UnknownLarge, KV: roles.KV,
 	}, nil
 }
 
@@ -160,13 +167,15 @@ func remoteResult(f *gguf.GGUFFile, ctxSize int) Result {
 	if ctxSize <= 0 || (a.MaximumContextLength > 0 && ctxSize > int(a.MaximumContextLength)) {
 		ctxSize = min(8192, max(int(a.MaximumContextLength), 512))
 	}
+	roles := analyzeRoles(f, ctxSize, gguf.GGMLTypeF16, gguf.GGMLTypeF16)
 	e := f.EstimateLLaMACppRun(gguf.WithParallelSize(1), gguf.WithFlashAttention(),
-		gguf.WithLLaMACppContextSize(int32(ctxSize)))
+		gguf.WithLLaMACppContextSize(int32(ctxSize)), gguf.WithOverriddenTensors(roles.LookupOverrides))
 	s := e.SummarizeItem(true, 0, 0)
 	out := Result{
 		Arch: a.Architecture, Name: f.Metadata().Name, MaxCtx: int(a.MaximumContextLength),
 		Layers: int(a.BlockCount), ExpertCount: int(a.ExpertCount), Parameters: f.Metadata().Parameters.String(), Type: a.Type,
-		Quant: quantLabel(f), FullOnGPU: s.FullOffloaded,
+		Quant: quantLabel(f), FullOnGPU: s.FullOffloaded, TensorRoles: roles.Roles, LookupMiB: roles.LookupMiB,
+		LookupPatterns: roles.LookupPatterns, UnknownLargeTensors: roles.UnknownLarge, KV: roles.KV,
 	}
 	out.CommitMiB = int(uint64(s.RAM.NonUMA) >> 20)
 	out.RAMMiB = out.CommitMiB
@@ -197,10 +206,12 @@ func Estimate(r Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	roles := analyzeRoles(f, r.Ctx, kt, vt)
 	opts := []gguf.GGUFRunEstimateOption{
 		gguf.WithParallelSize(int32(max(r.Parallel, 1))),
 		gguf.WithLLaMACppCacheKeyType(kt),
 		gguf.WithLLaMACppCacheValueType(vt),
+		gguf.WithOverriddenTensors(roles.LookupOverrides),
 	}
 	if r.Ctx > 0 {
 		opts = append(opts, gguf.WithLLaMACppContextSize(int32(r.Ctx)))
@@ -258,6 +269,8 @@ func Estimate(r Request) (Result, error) {
 		Arch: a.Architecture, Name: f.Metadata().Name,
 		MaxCtx: int(a.MaximumContextLength), Layers: int(a.BlockCount), FullOnGPU: s.FullOffloaded,
 		Parameters: f.Metadata().Parameters.String(), Type: a.Type, Quant: quantLabel(f),
+		TensorRoles: roles.Roles, LookupMiB: roles.LookupMiB, LookupPatterns: roles.LookupPatterns,
+		UnknownLargeTensors: roles.UnknownLarge, KV: roles.KV,
 	}
 	for _, v := range s.VRAMs {
 		out.PerGPUMiB = append(out.PerGPUMiB, int(uint64(v.NonUMA)>>20)+overheadMiB)
