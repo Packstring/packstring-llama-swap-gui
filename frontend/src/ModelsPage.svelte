@@ -1231,7 +1231,7 @@
             <span>{gib(m.fileMiB)} GiB</span>
             {#if m.mmproj}<span class="tag">vision</span>{/if}
             {#if m.inConfig?.length}<span class="tag on">in llama-swap</span>{/if}
-            {#if m.driveKind}<span class="tag storage-tag">{m.driveKind}{m.driveBus ? ` · ${m.driveBus}` : ''}</span>{/if}
+            {#if m.driveKind && m.driveKind !== 'unknown'}<span class="tag storage-tag">{m.driveKind}{m.driveBus && m.driveBus !== 'unknown' ? ` · ${m.driveBus}` : ''}</span>{/if}
             {#if m.storageWarning}<span class="tag storage-tag warn-tag" title={m.storageWarning}>storage warning</span>{/if}
           </div>
           <div class="row wrap small">

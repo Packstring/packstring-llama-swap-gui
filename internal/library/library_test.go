@@ -249,3 +249,11 @@ func TestDetectThrash(t *testing.T) {
 		t.Fatal("one quiet interval should clear the streak")
 	}
 }
+
+func TestStorageWarningLazyOff(t *testing.T) {
+	for _, mode := range []string{"", "off", "OFF", "false", "0"} {
+		if got := StorageWarning(StorageInfo{Kind: StorageHDD}, mode, 0); got != "" {
+			t.Fatalf("mode %q: unexpected warning %q", mode, got)
+		}
+	}
+}

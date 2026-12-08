@@ -79,7 +79,8 @@ func busName(bus uint32) string {
 // model lazily. An absent --lazy-mode is not treated as lazy: the flag's
 // default has changed across llama.cpp releases and must not be guessed.
 func StorageWarning(info StorageInfo, lazyMode string, cpuMoE int) string {
-	lazy := strings.TrimSpace(lazyMode) != "" && !strings.EqualFold(strings.TrimSpace(lazyMode), "off")
+	mode := strings.ToLower(strings.TrimSpace(lazyMode))
+	lazy := mode != "" && mode != "off" && mode != "false" && mode != "0"
 	if info.Kind != StorageNetwork && !info.Network && !lazy && cpuMoE <= 0 {
 		return ""
 	}

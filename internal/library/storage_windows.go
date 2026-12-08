@@ -4,6 +4,8 @@ package library
 
 import (
 	"encoding/binary"
+	"errors"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -100,7 +102,7 @@ func queryVolume(root string) StorageInfo {
 		// Spanned and striped volumes have no single physical disk to report.
 		return StorageInfo{Kind: StorageUnknown, Bus: "unknown"}
 	}
-	physical := `\\.\PhysicalDrive` + uintToString(extents[0])
+	physical := `\\.\PhysicalDrive` + strconv.FormatUint(uint64(extents[0]), 10)
 	ph, err := openMetadata(physical)
 	if err != nil {
 		return StorageInfo{Kind: StorageUnknown, Bus: "unknown"}
@@ -149,7 +151,7 @@ func busType(h windows.Handle) (uint32, bool) {
 		return 0, false
 	}
 	// STORAGE_DEVICE_DESCRIPTOR.BusType follows the four offset fields.
-	return uint32(b[28]), true
+	return binary.LittleEndian.Uint32(b[28:32]), true
 }
 
 func diskExtents(h windows.Handle) ([]uint32, error) {
@@ -158,7 +160,7 @@ func diskExtents(h windows.Handle) ([]uint32, error) {
 		var returned uint32
 		err := windows.DeviceIoControl(h, ioctlVolumeGetDiskExtents, nil, 0, &b[0], uint32(len(b)), &returned, nil)
 		if err != nil {
-			if err == windows.ERROR_MORE_DATA {
+			if errors.Is(err, windows.ERROR_MORE_DATA) {
 				continue
 			}
 			return nil, err
@@ -179,16 +181,3 @@ func diskExtents(h windows.Handle) ([]uint32, error) {
 	return nil, windows.ERROR_MORE_DATA
 }
 
-func uintToString(n uint32) string {
-	if n == 0 {
-		return "0"
-	}
-	var buf [10]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(buf[i:])
-}
