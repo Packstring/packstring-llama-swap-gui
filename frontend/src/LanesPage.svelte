@@ -698,6 +698,19 @@
         <button class="sm" disabled={busy[m.id]} onclick={() => previewMemoryBreakdown(m)}>Turn on memory breakdown</button>
       </div>
     {/if}
+    {#if m.memoryEstimate}
+      <div class="host-memory" aria-label="Estimated host memory">
+        <div class="row between memory-summary">
+          <strong>Estimated host memory</strong>
+          <span class="muted small">total {formatMiB(m.memoryEstimate.totalMiB ?? 0)}</span>
+        </div>
+        <div class="row wrap small host-memory-values">
+          <span>Commit: <strong>{formatMiB(m.memoryEstimate.commitMiB ?? 0)}</strong></span>
+          <span>Mapped: <strong>{formatMiB(m.memoryEstimate.mappedMiB ?? 0)}</strong></span>
+          <span>Shared GPU: <strong>{formatMiB(m.memoryEstimate.sharedMiB ?? 0)}</strong></span>
+        </div>
+      </div>
+    {/if}
     {#if m.memory}
       <div class="memory-breakdown" aria-label="Measured model memory">
         <div class="row between memory-summary">

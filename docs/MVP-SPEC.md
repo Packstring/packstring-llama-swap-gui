@@ -227,7 +227,8 @@ completed load.
 - A device picker showing each GPU's name, total VRAM, VRAM used by other processes (live), and which card drives the display (if detectable).
 - A ratio slider that appears when two or more devices are selected; ratios always add up to 100.
 - **Per-GPU fit bars:** estimate (weights + KV + compute buffer) + headroom against free VRAM, coloured green, amber (< 10 % spare) or red (won't fit). A "Suggest" button picks the split ratio that balances the spare VRAM on both cards.
-- **Windows host-memory check:** immediately before a load, Packstring compares the current estimate's RAM figure plus a safety margin with `CommitLimit − CommitTotal` from `GetPerformanceInfo`. It blocks a load that would exceed current commit headroom and warns when the page file is disabled or small. The RAM figure is a temporary input; issue #15 will replace it with a predicted private-commit figure.
+- **Windows host-memory check:** the estimator returns commit, mapped-resident and expected shared-memory figures. Commit includes WDDM-backed GPU allocations, host buffers, copied weights and explicit `--cache-ram`; mapped pages are counted once per resolved file path. Immediately before a load, Packstring compares predicted commit plus the measured safety margin with `CommitLimit − CommitTotal`, checks mapped pages against physical RAM, and guards `--mlock` below the physical-RAM reserve. The model card shows all three numbers.
+- **Host capacity pool:** generated models have a `ram` capacity entry equal to their commit plus mapped-resident estimate, and the capacity router gets a `ram` pool sized from the Windows commit limit minus configurable headroom. The model form always emits `--cache-ram` explicitly (1024 MiB by default; 0 disables it). A hand-written command without it is budgeted at llama.cpp's own 8 GiB default.
 - Context slider that recalculates the KV estimate live.
 
 **Validation rules (warnings, errors, and where each comes from)**

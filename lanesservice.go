@@ -19,6 +19,7 @@ import (
 	"github.com/packstring/packstring/internal/configstore"
 	"github.com/packstring/packstring/internal/devices"
 	"github.com/packstring/packstring/internal/diagnose"
+	"github.com/packstring/packstring/internal/estimator"
 	fitcheck "github.com/packstring/packstring/internal/fit"
 	flagcatalogue "github.com/packstring/packstring/internal/flags"
 	"github.com/packstring/packstring/internal/gpu"
@@ -246,6 +247,7 @@ func (s *LanesService) Get() LanesView {
 
 	out.View = lanes.Build(in)
 	s.rememberSeen(models, global, in.Devices, gpus)
+	s.addEstimates(&out.View)
 	s.addCalibration(&out.View, models, global)
 	s.addMemory(&out.View, in.Devices, gpus)
 	s.addHostMemory(&out.View, gpus, &out.Diagnoses)
@@ -262,6 +264,65 @@ func (s *LanesService) Get() LanesView {
 		addUnknownFlagNote(&out.View.Unpinned[i], unknownFlags)
 	}
 	return out
+}
+
+// addEstimates keeps the three host-memory numbers available even when a
+// model is stopped. It uses the same parsed command and device mapping as the
+// lanes view, so a card never guesses from its GGUF file size alone.
+func (s *LanesService) addEstimates(v *lanes.View) {
+	if v == nil {
+		return
+	}
+	all := s.gpuInfo()
+	byIndex := make(map[int]int, len(all))
+	for _, g := range all {
+		byIndex[g.Index] = g.TotalMiB
+	}
+	add := func(m *lanes.Model) {
+		c := m.Cmd
+		if !c.LlamaServer || c.Model == "" {
+			return
+		}
+		split, ok := profileSplit(c.TensorSplit)
+		if !ok {
+			split = nil
+		}
+		var vram []int
+		var shared []bool
+		for _, index := range m.GPUs {
+			if mib, ok := byIndex[index]; ok {
+				vram = append(vram, mib)
+				for _, g := range all {
+					if g.Index == index {
+						shared = append(shared, g.Integrated)
+						break
+					}
+				}
+			}
+		}
+		r, err := estimator.EstimateCached(estimator.Request{
+			Model: c.Model, MMProj: c.MMProj, Ctx: c.Ctx, KVTypeK: c.KV, KVTypeV: c.KVV, FlashAttn: c.FlashAttn != "off",
+			Split: split, Backend: library.FrameworkOf(c.Binary), LoadMode: c.LoadMode, Parallel: c.Parallel,
+			CacheRam: c.CacheRam, CacheRamSet: c.HasCacheRam(), CPUExperts: c.CPUMoEAll, CPUExpertLayers: c.CPUMoE,
+			OverrideTensor: c.OverrideTensor, GPUVRAMMiB: vram, GPUShared: shared,
+		})
+		if err != nil {
+			return
+		}
+		m.MemoryEstimate = &lanes.MemoryEstimate{CommitMiB: r.CommitMiB, MappedMiB: r.MappedMiB, SharedMiB: r.SharedMiB,
+			TotalMiB: r.RAMMiB, CacheRamMiB: r.CacheRamMiB}
+	}
+	for i := range v.Lanes {
+		for j := range v.Lanes[i].Models {
+			add(&v.Lanes[i].Models[j])
+		}
+	}
+	for i := range v.Split {
+		add(&v.Split[i])
+	}
+	for i := range v.Unpinned {
+		add(&v.Unpinned[i])
+	}
 }
 
 func (s *LanesService) gpuPreference(g gpu.GPU) GPUPreference {

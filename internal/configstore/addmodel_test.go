@@ -20,12 +20,12 @@ func cudaModel(id string) NewModel {
 		Name:       "Decider 4B",
 		Cmd:        "C:\\lms\\cuda12\\llama-server.exe --port ${PORT}\n-m C:\\m\\decider.gguf\n--device CUDA0 -ngl 999 -c 4096\n",
 		Env:        []string{`PATH=C:\lms\vendor\cuda12;${env.PATH}`},
-		Capacities: map[string]int{"rtx-4070-ti-super": 3100},
+		Capacities: map[string]int{"rtx-4070-ti-super": 3100, "ram": 5400},
 	}
 }
 
 func TestAddModelToStarter(t *testing.T) {
-	pools := map[string]int{"rx-7900-xtx": 23500, "rtx-4070-ti-super": 15000}
+	pools := map[string]int{"rx-7900-xtx": 23500, "rtx-4070-ti-super": 15000, "ram": 78000}
 	out, err := AddModel(starter, cudaModel("decider"), pools)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func TestAddModelToStarter(t *testing.T) {
 	if mode, _ := RoutingMode(out); mode != "capacity" {
 		t.Errorf("routing mode = %q\n%s", mode, out)
 	}
-	if got := CapacityPools(out); got["rx-7900-xtx"] != 23500 || got["rtx-4070-ti-super"] != 15000 {
+	if got := CapacityPools(out); got["rx-7900-xtx"] != 23500 || got["rtx-4070-ti-super"] != 15000 || got["ram"] != 78000 {
 		t.Errorf("pools = %v", got)
 	}
 	ms, err := Models(out)
@@ -44,7 +44,7 @@ func TestAddModelToStarter(t *testing.T) {
 		t.Fatalf("models = %+v, %v\n%s", ms, err, out)
 	}
 	m := ms[0]
-	if m.ID != "decider" || m.Capacities["rtx-4070-ti-super"] != 3100 || len(m.Env) != 1 || !strings.Contains(m.Cmd, "--device CUDA0") {
+	if m.ID != "decider" || m.Capacities["rtx-4070-ti-super"] != 3100 || m.Capacities["ram"] != 5400 || len(m.Env) != 1 || !strings.Contains(m.Cmd, "--device CUDA0") {
 		t.Errorf("model = %+v\n%s", m, out)
 	}
 	if probs := Validate([]byte(out)); len(probs) != 0 {
@@ -57,7 +57,7 @@ func TestAddModelToStarter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := CapacityPools(out2); len(got) != 3 || got["igpu"] != 400 {
+	if got := CapacityPools(out2); len(got) != 4 || got["igpu"] != 400 || got["ram"] != 78000 {
 		t.Errorf("pools after second add = %v\n%s", got, out2)
 	}
 	if _, err := AddModel(out2, NewModel{ID: "chat", Cmd: "x"}, pools); err == nil {

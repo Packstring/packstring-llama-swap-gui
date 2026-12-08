@@ -63,6 +63,15 @@ func (c Cmd) HasCacheRam() bool { return c.present["cacheRam"] }
 // an omitted -ngl from an explicit partial-offload value.
 func (c Cmd) Has(name string) bool { return c.present[name] }
 
+// EnsureCacheRam makes the prompt-cache budget visible in a generated command
+// while leaving a hand-written value untouched.
+func EnsureCacheRam(raw string, mib int) string {
+	if Parse(raw).HasCacheRam() {
+		return raw
+	}
+	return strings.TrimSpace(raw) + fmt.Sprintf(" --cache-ram %d", max(mib, 0))
+}
+
 // Tuning is the subset of llama-server settings that can be changed from the
 // tune dialog. Strings preserve an omitted value, as well as values such as
 // -1 that llama.cpp uses for automatic defaults.
