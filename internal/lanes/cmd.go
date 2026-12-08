@@ -59,6 +59,10 @@ type Cmd struct {
 
 func (c Cmd) HasCacheRam() bool { return c.present["cacheRam"] }
 
+// Has reports whether Parse saw a managed flag. It lets callers distinguish
+// an omitted -ngl from an explicit partial-offload value.
+func (c Cmd) Has(name string) bool { return c.present[name] }
+
 func (c Cmd) HasMoeCache() bool { return c.present["moeCacheMiB"] }
 
 // EnsureCacheRam makes the prompt-cache budget visible in a generated command

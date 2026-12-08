@@ -61,6 +61,8 @@ func (s *Store) Append(line Line) error {
 			line.Kind = "activity"
 		} else if line.Transition != nil {
 			line.Kind = "transition"
+		} else if line.Load != nil {
+			line.Kind = "load"
 		}
 	}
 	b, err := json.Marshal(line)

@@ -208,13 +208,21 @@ placement:
 
 The model form also exposes llama.cpp's build-dependent loading controls in
 plain language: model loading mode, lazy tensor reading and the per-device fit
-margin. MoE models can keep all experts in system RAM and set the GPU expert
-cache size. The speculative-decoding control includes the `draft-mtp` type and
-the draft model's K/V cache types. These settings are emitted only when the
-user selects them; Packstring does not choose a load-mode policy. When a model
-is moved between builds, Packstring translates the modern `--load-mode` form
-to the older mmap/direct-I/O switches when necessary, and leaves those older
-switches intact for builds that do not advertise `--load-mode`.
+margin. Packstring defaults each model to `dio` only when it is fully
+GPU-offloaded, the flag catalogue advertises `--load-mode`, and commit
+headroom is healthy. CPU experts, lookup tables, partial offload and tight
+commit headroom use `mmap`; the form says why. The issue 14 measurements are
+the basis for this rule: `dio` copied CPU-side weights into committed host
+memory just like `none`, and its warm-cache load time was similar to `mmap`.
+When a model is moved to an older build, Packstring translates the selected
+mode from the flag catalogue and never emits direct I/O on a build without
+`--load-mode`.
+
+When the service restores the last models after a restart, it loads them one
+at a time, waiting for each health check before requesting the next. Models
+that are also listed in `hooks.on_startup.preload` go first, in that order; the
+list only orders the queue. History records the measured duration of every
+completed load.
 
 - A device picker showing each GPU's name, total VRAM, VRAM used by other processes (live), and which card drives the display (if detectable).
 - A ratio slider that appears when two or more devices are selected; ratios always add up to 100.

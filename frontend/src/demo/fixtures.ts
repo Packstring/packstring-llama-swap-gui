@@ -176,7 +176,7 @@ export const history = (): M.HistoryPage => {
     rec(4, 'devstral-small', 'VS Code', 499, 4100, 7300, 12, 31.0),
     rec(3, 'qwen3-30b-a3b', 'curl', 200, 5200, 64, 128, 99.0),
   ];
-  return { records, total: records.length, models: ['qwen3-30b-a3b', 'gemma-3-12b', 'devstral-small', 'llama-3.3-70b', 'qwen3-embed-0.6b'], clients: ['Open WebUI', 'VS Code', 'Indexer', 'curl'], statuses: [200, 499], error: '' };
+  return { records, loads: [], total: records.length, models: ['qwen3-30b-a3b', 'gemma-3-12b', 'devstral-small', 'llama-3.3-70b', 'qwen3-embed-0.6b'], clients: ['Open WebUI', 'VS Code', 'Indexer', 'curl'], statuses: [200, 499], error: '' };
 };
 
 let seq = 0;

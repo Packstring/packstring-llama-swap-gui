@@ -412,6 +412,8 @@ func (m *ModelsService) cachedInfo(path string) infoEntry {
 	e.info, e.err = estimator.Info(path)
 	if e.err == nil && e.info.Type == "model" {
 		if est, err := estimator.Estimate(estimator.Request{Model: path, Ctx: min(defaultCtx, max(e.info.MaxCtx, 512)), FlashAttn: true}); err == nil && len(est.PerGPUMiB) > 0 {
+			e.info.RAMMiB = est.RAMMiB
+			e.info.FullOnGPU = est.FullOnGPU
 			e.need = est.PerGPUMiB[0]
 		}
 	}
@@ -1283,25 +1285,27 @@ type GPUNeed struct {
 
 // PlacePlan is what Add would write, shown live in the form.
 type PlacePlan struct {
-	ID           string            `json:"id"`
-	Backend      string            `json:"backend"`
-	BuildReason  string            `json:"buildReason"`
-	Cmd          string            `json:"cmd"`
-	Env          []string          `json:"env"`
-	Needs        []GPUNeed         `json:"needs"`
-	Issues       []placement.Issue `json:"issues"`
-	MaxCtx       int               `json:"maxCtx"`
-	Correction   string            `json:"correction"`
-	Routing      string            `json:"routing"` // current routing mode
-	RAMCommitMiB int               `json:"ramCommitMiB"`
-	RAMMappedMiB int               `json:"ramMappedMiB"`
-	RAMSharedMiB int               `json:"ramSharedMiB"`
-	RAMNeedMiB   int               `json:"ramNeedMiB"`
-	RAMPoolMiB   int               `json:"ramPoolMiB"`
-	RAMStatus    string            `json:"ramStatus"`
-	CanAdd       bool              `json:"canAdd"`
-	newModel     configstore.NewModel
-	pools        map[string]int
+	ID             string            `json:"id"`
+	Backend        string            `json:"backend"`
+	BuildReason    string            `json:"buildReason"`
+	Cmd            string            `json:"cmd"`
+	Env            []string          `json:"env"`
+	Needs          []GPUNeed         `json:"needs"`
+	Issues         []placement.Issue `json:"issues"`
+	MaxCtx         int               `json:"maxCtx"`
+	Correction     string            `json:"correction"`
+	LoadMode       string            `json:"loadMode"`
+	LoadModeReason string            `json:"loadModeReason"`
+	Routing        string            `json:"routing"` // current routing mode
+	RAMCommitMiB   int               `json:"ramCommitMiB"`
+	RAMMappedMiB   int               `json:"ramMappedMiB"`
+	RAMSharedMiB   int               `json:"ramSharedMiB"`
+	RAMNeedMiB     int               `json:"ramNeedMiB"`
+	RAMPoolMiB     int               `json:"ramPoolMiB"`
+	RAMStatus      string            `json:"ramStatus"`
+	CanAdd         bool              `json:"canAdd"`
+	newModel       configstore.NewModel
+	pools          map[string]int
 }
 
 // addLookupFlags makes the safety-critical lookup placement explicit. The
@@ -1386,6 +1390,42 @@ func suggestID(file string, taken map[string]bool) string {
 		id = fmt.Sprintf("%s-%d", base, n)
 	}
 	return id
+}
+
+func (m *ModelsService) loadModeCommitTight(model string) bool {
+	if m == nil || m.lanes == nil || m.lanes.hostProbe == nil {
+		return false // Linux and an unavailable probe have no evidence to use.
+	}
+	stats, err := m.lanes.hostProbe.Commit()
+	if err != nil {
+		return false
+	}
+	info := m.cachedInfo(model)
+	if info.err != nil || info.info.CommitMiB <= 0 {
+		return false
+	}
+	result := hostmem.Check(stats, uint64(info.info.CommitMiB)<<20, hostmem.CommitMarginMiB<<20, hostmem.SmallPageFileMiB<<20)
+	return result.State != hostmem.CommitOK
+}
+
+func (m *ModelsService) defaultLoadMode(r PlaceRequest, build BackendView) (string, string) {
+	info := m.cachedInfo(r.Model)
+	extra := lanes.Parse("llama-server " + strings.TrimSpace(r.ExtraArgs))
+	cpuExperts := r.CPUExperts || r.CPUExpertLayers > 0 || extra.CPUMoEAll || extra.CPUMoE > 0
+	partial := false
+	if extra.Has("gpuLayers") && extra.GPULayers >= 0 && info.info.Layers > 0 {
+		partial = extra.GPULayers < info.info.Layers
+	}
+	modern := build.FlagsChecked && (build.Flags.Has("--load-mode") || build.Flags.Has("-lm"))
+	fullyOffloaded := info.err == nil && !cpuExperts && !partial
+	return lanes.DefaultLoadMode(lanes.LoadModeInput{
+		ModernSupported: modern,
+		FullyGPUOffload: fullyOffloaded,
+		CPUExperts:      cpuExperts,
+		LookupTable:     info.info.LookupTable || len(info.info.LookupPatterns) > 0,
+		CommitTight:     m.loadModeCommitTight(r.Model),
+		ModelInfoKnown:  info.err == nil,
+	})
 }
 
 // Plan works out the cmd, env, VRAM per GPU and problems for a placement.
@@ -1504,6 +1544,12 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 		}
 		devs = append(devs, name)
 	}
+	if strings.TrimSpace(r.LoadMode) == "" {
+		r.LoadMode, p.LoadModeReason = m.defaultLoadMode(r, bv)
+	} else {
+		p.LoadModeReason = "explicit load mode"
+	}
+	p.LoadMode = r.LoadMode
 
 	extra := strings.TrimSpace(r.ExtraArgs)
 	appendValue := func(flag, value string) {
@@ -1511,7 +1557,12 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 			extra = strings.TrimSpace(extra + " " + flag + " " + quoteArg(value))
 		}
 	}
-	appendValue("--load-mode", r.LoadMode)
+	// Do not emit a modern flag until --help has confirmed a spelling. The
+	// translation below handles older mmap builds; an unchecked build gets no
+	// load-mode flag rather than an unsupported direct-I/O switch.
+	if bv.FlagsChecked && (bv.Flags.Has("--load-mode") || bv.Flags.Has("-lm") || bv.Flags.Has("--mmap") || bv.Flags.Has("--no-mmap")) {
+		appendValue("--load-mode", r.LoadMode)
+	}
 	appendValue("--lazy-mode", r.LazyMode)
 	appendValue("--fit-target", r.FitTarget)
 	if r.CPUExperts {
@@ -1560,8 +1611,8 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 			return p
 		}
 	}
-	// Older llama.cpp builds only understand the deprecated mmap/direct-io
-	// switches. Keep a form or preset's explicit load mode usable there.
+	// Older llama.cpp builds only understand the deprecated mmap switches. Keep
+	// a form or preset's explicit load mode usable there.
 	p.Cmd = lanes.TranslateLoadMode(p.Cmd, bv.Flags)
 	// Packstring-created models emit the load verbosity needed for the memory
 	// breakdown. Existing models are changed only through their preview action.

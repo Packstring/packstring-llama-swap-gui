@@ -2,6 +2,7 @@ package lanes
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/packstring/packstring/internal/flags"
@@ -83,6 +84,7 @@ func TestTranslateLoadModeAcrossBuilds(t *testing.T) {
 		{"old mmap to modern", "llama-server --mmap --model m.gguf", "llama-server --load-mode mmap --model m.gguf", modern},
 		{"old direct io to modern", "llama-server --direct-io --model m.gguf", "llama-server --load-mode dio --model m.gguf", modern},
 		{"modern none to old", "llama-server --load-mode none --model m.gguf", "llama-server --no-mmap --model m.gguf", legacy},
+		{"modern dio to old is safe mmap", "llama-server --load-mode dio --model m.gguf", "llama-server --mmap --model m.gguf", legacy},
 		{"modern mlock to old", "llama-server --load-mode mmap+mlock --model m.gguf", "llama-server --mmap --mlock --model m.gguf", legacy},
 		{"old mmap mlock to modern", "llama-server --mmap --mlock --model m.gguf", "llama-server --load-mode mmap+mlock --model m.gguf", modern},
 		{"old mlock alone to modern", "llama-server --mlock --model m.gguf", "llama-server --load-mode mlock --model m.gguf", modern},
@@ -101,13 +103,26 @@ func TestTranslateLoadModeAcrossBuilds(t *testing.T) {
 	}
 }
 
+func TestTranslateLoadModeNeverLeavesLegacyDirectIO(t *testing.T) {
+	directOnly := flags.Parse("--direct-io, --no-direct-io\n")
+	for _, raw := range []string{
+		"llama-server --load-mode dio --model m.gguf",
+		"llama-server --direct-io --model m.gguf",
+	} {
+		got := TranslateLoadMode(raw, directOnly)
+		if strings.Contains(got, "direct-io") || strings.Contains(got, "load-mode") {
+			t.Fatalf("TranslateLoadMode(%q) = %q, contains an unsafe mode", raw, got)
+		}
+	}
+}
+
 func TestRetargetForBuildTranslatesLoadMode(t *testing.T) {
 	legacy := flags.Parse("--mmap, --no-mmap\n--direct-io, --no-direct-io\n")
 	got, err := RetargetForBuild("llama-server --load-mode dio --device CUDA0", "CUDA1", `C:\new\llama-server.exe`, legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != `C:\new\llama-server.exe --direct-io --device CUDA1` {
+	if got != `C:\new\llama-server.exe --mmap --device CUDA1` {
 		t.Fatalf("RetargetForBuild = %q", got)
 	}
 }

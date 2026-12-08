@@ -531,6 +531,8 @@
   let kv = $state('f16');
   let cacheRamMiB = $state(1024);
   let loadMode = $state('');
+  let loadModeAuto = $state(true);
+  let loadModeReason = $state('');
   let lazyMode = $state('');
   let fitTarget = $state('');
   let cpuExperts = $state(false);
@@ -553,6 +555,8 @@
     if (fa) flashAttn = fa;
     cacheRamMiB = Number(val('--cache-ram') ?? 1024);
     loadMode = val('--load-mode') ?? (opts.some((o) => o.flag === '--mmap') ? 'mmap' : opts.some((o) => o.flag === '--no-mmap') ? 'none' : opts.some((o) => o.flag === '--direct-io') ? 'dio' : '');
+    loadModeAuto = !loadMode || loadMode === 'auto';
+    loadModeReason = '';
     lazyMode = val('--lazy-mode') ?? '';
     fitTarget = val('--fit-target') ?? '';
     cpuExperts = opts.some((o) => o.flag === '--cpu-moe');
@@ -615,6 +619,8 @@
     backend = '';
     backendManual = false;
     loadMode = '';
+    loadModeAuto = true;
+    loadModeReason = '';
     cacheRamMiB = 1024;
     lazyMode = '';
     fitTarget = '';
@@ -679,7 +685,7 @@
           kv,
           cacheRamMiB,
           cacheRamSet: true,
-          loadMode,
+          loadMode: loadModeAuto ? '' : loadMode,
           lazyMode,
           fitTarget,
           cpuExperts,
@@ -708,6 +714,12 @@
       const nextPlan = await ModelsService.Plan(r);
       if (active) {
         plan = nextPlan;
+        if (loadModeAuto && nextPlan.loadMode) {
+          loadMode = nextPlan.loadMode;
+          loadModeReason = nextPlan.loadModeReason || '';
+        } else if (!loadModeReason) {
+          loadModeReason = nextPlan.loadModeReason || '';
+        }
         if (!backendManual && nextPlan.backend) backend = nextPlan.backend;
       }
     }, 200);
@@ -1647,10 +1659,10 @@
           </label>
           <label class="field">
             <span class="lbl">Model loading</span>
-            <select bind:value={loadMode}>
+            <select bind:value={loadMode} onchange={() => { loadModeAuto = (loadMode === '' || loadMode === 'auto'); loadModeReason = ''; }}>
               <option value="">llama.cpp default</option><option value="auto">Automatic</option><option value="mmap">Memory-map</option><option value="none">No special loading</option><option value="mlock">Keep model in RAM</option><option value="mmap+mlock">Memory-map and keep in RAM</option><option value="dio">Direct I/O</option>
             </select>
-            <span class="muted small">Controls how the model file is read. The setting is translated for older builds.</span>
+            <span class="muted small">{loadModeReason || 'Controls how the model file is read. The setting is translated for older builds.'}</span>
           </label>
           <label class="field">
             <span class="lbl">Prompt cache RAM (MiB)</span>

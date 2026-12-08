@@ -21,6 +21,21 @@ func TestPlanRestorePreservesOrderAndSkipsUnknown(t *testing.T) {
 	}
 }
 
+func TestPlanRestoreUsesStartupPreloadOrder(t *testing.T) {
+	plan := PlanRestore(RestorePlanInput{
+		Remembered:        []string{"other", "first", "second", "gone"},
+		Preload:           []string{"second", "first", "second", "not-remembered"},
+		Configured:        map[string]bool{"first": true, "second": true, "other": true, "not-remembered": true},
+		RestoreLastModels: true,
+		ColdStart:         true,
+		Now:               time.Unix(100, 0),
+	})
+	// Preload only orders the remembered models; it never adds or drops one.
+	if !plan.Allowed || !reflect.DeepEqual(plan.IDs, []string{"second", "first", "other"}) || !reflect.DeepEqual(plan.Skipped, []string{"gone"}) {
+		t.Fatalf("unexpected preload plan: %#v", plan)
+	}
+}
+
 func TestPlanRestoreColdStartSettingAndCrashLoop(t *testing.T) {
 	now := time.Unix(1000, 0)
 	base := RestorePlanInput{

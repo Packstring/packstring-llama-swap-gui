@@ -1,10 +1,38 @@
 package configstore
 
 import (
+	"fmt"
 	"sort"
 
 	"gopkg.in/yaml.v3"
 )
+
+// StartupPreload returns llama-swap's explicit startup order. Packstring uses
+// the order as a queue and asks for the next model only after the previous
+// health check has completed.
+func StartupPreload(src string) ([]string, error) {
+	root, err := parseRoot(src)
+	if err != nil {
+		return nil, err
+	}
+	_, n := find(root, []string{"hooks", "on_startup", "preload"})
+	n = deref(n)
+	if n == nil {
+		return nil, nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		return nil, fmt.Errorf("hooks.on_startup.preload must be a list")
+	}
+	out := make([]string, 0, len(n.Content))
+	for _, item := range n.Content {
+		item = deref(item)
+		if item == nil || item.Kind != yaml.ScalarNode || item.Value == "" {
+			return nil, fmt.Errorf("hooks.on_startup.preload must contain model IDs")
+		}
+		out = append(out, item.Value)
+	}
+	return out, nil
+}
 
 // ModelSummary is what the model list shows. It is read-only; edits go through SetValue.
 type ModelSummary struct {

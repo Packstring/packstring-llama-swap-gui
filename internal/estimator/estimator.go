@@ -70,6 +70,7 @@ type Result struct {
 	LookupPatterns      []string        `json:"lookupPatterns,omitempty"`
 	UnknownLargeTensors []UnknownTensor `json:"unknownLargeTensors,omitempty"`
 	KV                  KVEstimate      `json:"kv"`
+	LookupTable         bool            `json:"lookupTable"` // a per-layer token-embedding table stays host-mapped
 }
 
 // overheadMiB covers the backend context and driver allocations the parser
@@ -113,9 +114,20 @@ func Info(path string) (Result, error) {
 	return Result{
 		Arch: a.Architecture, Name: md.Name, MaxCtx: int(a.MaximumContextLength),
 		Layers: int(a.BlockCount), ExpertCount: int(a.ExpertCount), Parameters: md.Parameters.String(),
-		Type: a.Type, Quant: quantLabel(f), TensorRoles: roles.Roles, LookupMiB: roles.LookupMiB,
+		Type: a.Type, Quant: quantLabel(f), LookupTable: hasLookupTable(f), TensorRoles: roles.Roles, LookupMiB: roles.LookupMiB,
 		LookupPatterns: roles.LookupPatterns, UnknownLargeTensors: roles.UnknownLarge, KV: roles.KV,
 	}, nil
+}
+
+// hasLookupTable identifies the tensor family measured in issue 14. Keep the
+// match narrow: ordinary token embeddings are not a reason to avoid dio.
+func hasLookupTable(f *gguf.GGUFFile) bool {
+	for _, t := range f.TensorInfos {
+		if strings.Contains(strings.ToLower(t.Name), "per_layer_token_embd") {
+			return true
+		}
+	}
+	return false
 }
 
 func kvType(s string) (gguf.GGMLType, error) {
