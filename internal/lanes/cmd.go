@@ -42,6 +42,7 @@ type Cmd struct {
 	DraftKVV         string   `json:"draftKVV"`       // -ctvd / --cache-type-v-draft
 	Threads          int      `json:"threads"`        // -t / --threads
 	CacheRam         int      `json:"cacheRam"`       // --cache-ram, MiB of prompt cache
+	SlotSavePath     string   `json:"slotSavePath"`   // --slot-save-path
 	Parallel         int      `json:"parallel"`       // -np / --parallel
 	Temp             float64  `json:"temp"`           // --temp / --temperature
 	TopP             float64  `json:"topP"`           // --top-p
@@ -296,6 +297,8 @@ func Parse(cmd string) Cmd {
 		case "--cache-ram":
 			c.CacheRam, _ = strconv.Atoi(next())
 			c.present["cacheRam"] = true
+		case "--slot-save-path":
+			c.SlotSavePath = next()
 		case "-np", "--parallel":
 			c.Parallel, _ = strconv.Atoi(next())
 			c.present["parallel"] = true
