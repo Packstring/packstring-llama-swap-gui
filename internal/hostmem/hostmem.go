@@ -47,13 +47,57 @@ type Probe interface {
 
 const (
 	// SmallPageFileMiB is a warning threshold, not a fit limit.
-	// TODO(#14): replace with measured value from the dev-box session.
-	SmallPageFileMiB uint64 = 2048
+	// The #14 machine had a 22 GiB page file, so 4 GiB is a conservative
+	// warning boundary rather than a claim about a Windows failure threshold.
+	SmallPageFileMiB uint64 = 4096
+
+	// DefaultRAMHeadroomMiB is the unmeasured OS/application reserve for the
+	// host pool. #14 measured model growth, not a clean idle Windows baseline,
+	// so keep this named and user-adjustable instead of hiding it in a formula.
+	DefaultRAMHeadroomMiB uint64 = 8192
+
+	// CommitMarginMiB is headroom for allocator variation on top of the
+	// prediction. The prediction already includes --cache-ram (llama.cpp's
+	// 8 GiB default when unset, which grew 6.7 GiB in six prompts in #14), so
+	// the cache is not added again here.
+	CommitMarginMiB uint64 = 1024
 
 	CommitOK      = "ok"
 	CommitWarning = "warning"
 	CommitBlock   = "block"
 )
+
+// CommitPoolMiB is the total host pool available to model reservations. It is
+// based on Windows' commit limit, not physical RAM; the current commit is used
+// separately by the before-load check.
+func CommitPoolMiB(stats CommitStats, headroomMiB uint64) uint64 {
+	if stats.CommitLimitBytes <= headroomMiB<<20 {
+		return 0
+	}
+	return (stats.CommitLimitBytes - headroomMiB<<20) >> 20
+}
+
+// PoolFits reports whether one more model reservation fits in a capacity pool.
+// Keeping this arithmetic unsigned avoids an underflow when existing models
+// have already exhausted the pool.
+func PoolFits(usedMiB, needMiB, poolMiB uint64) bool {
+	return usedMiB <= poolMiB && needMiB <= poolMiB-usedMiB
+}
+
+// MappedFitsPhysical keeps file-mapped pages from consuming all physical RAM.
+// They do not consume commit, so this is a separate warning check.
+func MappedFitsPhysical(stats CommitStats, headroomMiB, mappedMiB uint64) bool {
+	if stats.PhysicalTotalBytes <= headroomMiB<<20 {
+		return false
+	}
+	return mappedMiB <= (stats.PhysicalTotalBytes-(headroomMiB<<20))>>20
+}
+
+// LockedFits guards --mlock and mmap+mlock. Locked model memory must stay well
+// below physical RAM even though normal mapped pages can be reclaimed.
+func LockedFits(stats CommitStats, headroomMiB, lockedMiB uint64) bool {
+	return MappedFitsPhysical(stats, headroomMiB, lockedMiB)
+}
 
 // CommitResult is the pure result used both before a load and for the global
 // page-file warning shown in the UI.

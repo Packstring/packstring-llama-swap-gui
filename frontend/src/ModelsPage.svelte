@@ -529,6 +529,7 @@
   let backendManual = $state(false);
   let ctx = $state(8192);
   let kv = $state('f16');
+  let cacheRamMiB = $state(1024);
   let loadMode = $state('');
   let lazyMode = $state('');
   let fitTarget = $state('');
@@ -550,6 +551,7 @@
     if (k) kv = k;
     const fa = val('--flash-attn');
     if (fa) flashAttn = fa;
+    cacheRamMiB = Number(val('--cache-ram') ?? 1024);
     loadMode = val('--load-mode') ?? (opts.some((o) => o.flag === '--mmap') ? 'mmap' : opts.some((o) => o.flag === '--no-mmap') ? 'none' : opts.some((o) => o.flag === '--direct-io') ? 'dio' : '');
     lazyMode = val('--lazy-mode') ?? '';
     fitTarget = val('--fit-target') ?? '';
@@ -613,6 +615,7 @@
     backend = '';
     backendManual = false;
     loadMode = '';
+    cacheRamMiB = 1024;
     lazyMode = '';
     fitTarget = '';
     cpuExperts = false;
@@ -674,6 +677,8 @@
           backend: backendManual ? backend : '',
           ctx,
           kv,
+          cacheRamMiB,
+          cacheRamSet: true,
           loadMode,
           lazyMode,
           fitTarget,
@@ -1637,6 +1642,11 @@
             <span class="muted small">Controls how the model file is read. The setting is translated for older builds.</span>
           </label>
           <label class="field">
+            <span class="lbl">Prompt cache RAM (MiB)</span>
+            <input class="num" type="number" min="0" bind:value={cacheRamMiB} />
+            <span class="muted small">Explicit per server. 1024 MiB is the measured default; 0 turns it off.</span>
+          </label>
+          <label class="field">
             <span class="lbl">Lazy tensor reading</span>
             <select bind:value={lazyMode}>
               <option value="">llama.cpp default</option><option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option>
@@ -1703,6 +1713,11 @@
               </div>
             {/each}
           </div>
+          {#if plan.ramPoolMiB}
+            <p class="muted small" class:warn={plan.ramStatus === 'wont-fit'}>
+              Host RAM reservation: {gib(plan.ramNeedMiB)} GiB total · {gib(plan.ramCommitMiB)} GiB commit · {gib(plan.ramMappedMiB)} GiB mapped · {gib(plan.ramSharedMiB)} GiB shared, from a {gib(plan.ramPoolMiB)} GiB commit pool.
+            </p>
+          {/if}
           {#if plan.correction}<p class="muted small">VRAM estimate adjusted {plan.correction}.</p>{/if}
           {#each plan.issues ?? [] as i}
             <p class="issue {i.level}">{i.message}</p>

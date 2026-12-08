@@ -29,9 +29,20 @@ type Model struct {
 	LoadStartedAt                 time.Time        `json:"loadStartedAt"`
 	EstimatedMiB                  int              `json:"estimatedMiB"`
 	MeasuredMiB                   int              `json:"measuredMiB"`
+	MemoryEstimate                *MemoryEstimate  `json:"memoryEstimate,omitempty"`
 	Memory                        *MemoryBreakdown `json:"memory,omitempty"`
 	HostMemory                    *HostMemory      `json:"hostMemory,omitempty"`
 	MemoryBreakdownNeedsVerbosity bool             `json:"memoryBreakdownNeedsVerbosity,omitempty"`
+}
+
+// MemoryEstimate is the pre-load host-memory split shown on a model card.
+// Mapped is not commit and may be shared by cards using the same file.
+type MemoryEstimate struct {
+	CommitMiB   int `json:"commitMiB"`
+	MappedMiB   int `json:"mappedMiB"`
+	SharedMiB   int `json:"sharedMiB"`
+	TotalMiB    int `json:"totalMiB"`
+	CacheRamMiB int `json:"cacheRamMiB"`
 }
 
 // HostMemory is measured from the running llama-server process, independently
