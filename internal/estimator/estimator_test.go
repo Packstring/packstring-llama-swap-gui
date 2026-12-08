@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	gguf "github.com/gpustack/gguf-parser-go"
 )
 
 // Runs only where the dev machine's test model exists.
@@ -75,6 +77,46 @@ func TestKVType(t *testing.T) {
 	}
 }
 
+func TestHostMemoryBreakdownInputs(t *testing.T) {
+	if got := effectiveCacheRam(Request{}); got != llamaCppCacheRamMiB {
+		t.Fatalf("omitted cache = %d MiB, want %d", got, llamaCppCacheRamMiB)
+	}
+	if got := effectiveCacheRam(Request{CacheRam: 0, CacheRamSet: true}); got != 0 {
+		t.Fatalf("explicit zero cache = %d MiB, want 0", got)
+	}
+	if got := commitVRAMCoefficient("CUDA"); got != 1 {
+		t.Fatalf("CUDA coefficient = %v, want 1", got)
+	}
+
+	tensor := func(name string) gguf.GGUFTensorInfo {
+		return gguf.GGUFTensorInfo{Name: name, NDimensions: 2, Dimensions: []uint64{1024, 1024}, Type: gguf.GGMLTypeF16}
+	}
+	tensors := []gguf.GGUFTensorInfo{
+		tensor("blk.0.ffn_gate_exps.weight"),
+		tensor("blk.1.ffn_gate_exps.weight"),
+		tensor("per_layer_token_embd.weight"),
+		tensor("blk.0.attn_q.weight"),
+	}
+	_, cpu := cpuOverrides(tensors, Request{CPUExpertLayers: 1})
+	if got := mappedMiB(tensors, cpu, true); got != 4 {
+		t.Fatalf("mapped CPU experts and lookup tables = %d MiB, want 4", got)
+	}
+	if got := mappedMiB(tensors, cpu, false); got != 0 {
+		t.Fatalf("no-mmap mapped pages = %d MiB, want 0", got)
+	}
+}
+
+func TestUniqueMappedMiB(t *testing.T) {
+	got := UniqueMappedMiB([]MappedFile{
+		{Path: `C:\models\qwen.gguf`, MiB: 1200},
+		{Path: `C:\models\qwen.gguf`, MiB: 1200},
+		{Path: `C:\models\gemma.gguf`, MiB: 800},
+	})
+	if got != 2000 {
+		t.Fatalf("shared mapped files = %d MiB, want 2000", got)
+	}
+}
+
 func TestMixLabel(t *testing.T) {
 	const gib = 1 << 30
 	cases := []struct {
@@ -103,5 +145,19 @@ func TestMixLabel(t *testing.T) {
 				t.Fatalf("mixLabel = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestExpertPatternMatchesOnlyRoutedExperts(t *testing.T) {
+	for name, want := range map[string]bool{
+		"blk.3.ffn_up_exps.weight":      true,
+		"blk.3.ffn_gate_up_exps.weight": true,
+		"blk.3.ffn_down_chexps.weight":  true,
+		"blk.3.ffn_up.weight":           false, // dense FFN stays on the GPU
+		"blk.3.ffn_up_shexp.weight":     false, // shared expert stays on the GPU
+	} {
+		if got := expertTensorRE.MatchString(name); got != want {
+			t.Errorf("%s: match = %v, want %v", name, got, want)
+		}
 	}
 }

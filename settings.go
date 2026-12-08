@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/packstring/packstring/internal/gpu"
+	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/power"
 	"github.com/packstring/packstring/internal/supervisor"
 )
@@ -76,7 +77,11 @@ type Settings struct {
 
 	// GPUPreferences is keyed by gpu.IdentityKey, never by the volatile
 	// adapter index. Missing entries use the safe defaults.
-	GPUPreferences          map[string]GPUPreference  `json:"gpuPreferences,omitempty"`
+	GPUPreferences map[string]GPUPreference `json:"gpuPreferences,omitempty"`
+	// RAMHeadroomMiB is kept out of the static llama-swap config so it can be
+	// changed without rewriting model capacities. The pool uses commit limit;
+	// mapped-resident checks use physical RAM separately.
+	RAMHeadroomMiB          int                       `json:"ramHeadroomMiB"`
 	PowerApplyAutomatically bool                      `json:"powerApplyAutomatically"`
 	PowerProfiles           map[string]power.Profiles `json:"powerProfiles,omitempty"`
 	// Electricity cost is intentionally off until a currency symbol is set.
@@ -126,7 +131,7 @@ type LANKeyInfo struct {
 }
 
 func defaultSettings() Settings {
-	return Settings{AutoStart: true, RestoreLastModels: true, LANPort: 8081, LANBatchSwaps: true, LANSwapDwellSeconds: 120, LANQueueTimeoutSeconds: 180, UseBenchmarkSelection: true}
+	return Settings{AutoStart: true, RestoreLastModels: true, LANPort: 8081, LANBatchSwaps: true, LANSwapDwellSeconds: 120, LANQueueTimeoutSeconds: 180, UseBenchmarkSelection: true, RAMHeadroomMiB: int(hostmem.DefaultRAMHeadroomMiB)}
 }
 
 type settingsStore struct {
