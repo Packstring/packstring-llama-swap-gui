@@ -58,6 +58,10 @@ type Cmd struct {
 
 func (c Cmd) HasCacheRam() bool { return c.present["cacheRam"] }
 
+// Has reports whether Parse saw a managed flag. It lets callers distinguish
+// an omitted -ngl from an explicit partial-offload value.
+func (c Cmd) Has(name string) bool { return c.present[name] }
+
 // Tuning is the subset of llama-server settings that can be changed from the
 // tune dialog. Strings preserve an omitted value, as well as values such as
 // -1 that llama.cpp uses for automatic defaults.

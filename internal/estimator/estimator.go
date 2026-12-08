@@ -39,9 +39,10 @@ type Result struct {
 	Layers      int    `json:"layers"`
 	ExpertCount int    `json:"expertCount"` // number of experts; zero for dense models
 	FullOnGPU   bool   `json:"fullOnGPU"`
-	Parameters  string `json:"parameters"` // e.g. "14.05 B"
-	Type        string `json:"type"`       // model | projector | adapter | imatrix
-	Quant       string `json:"quant"`      // e.g. "Q4_K_M"
+	Parameters  string `json:"parameters"`  // e.g. "14.05 B"
+	Type        string `json:"type"`        // model | projector | adapter | imatrix
+	Quant       string `json:"quant"`       // e.g. "Q4_K_M"
+	LookupTable bool   `json:"lookupTable"` // a per-layer token-embedding table stays host-mapped
 }
 
 // overheadMiB covers the backend context and driver allocations the parser
@@ -59,8 +60,19 @@ func Info(path string) (Result, error) {
 	return Result{
 		Arch: a.Architecture, Name: md.Name, MaxCtx: int(a.MaximumContextLength),
 		Layers: int(a.BlockCount), ExpertCount: int(a.ExpertCount), Parameters: md.Parameters.String(),
-		Type: a.Type, Quant: quantLabel(f),
+		Type: a.Type, Quant: quantLabel(f), LookupTable: hasLookupTable(f),
 	}, nil
+}
+
+// hasLookupTable identifies the tensor family measured in issue 14. Keep the
+// match narrow: ordinary token embeddings are not a reason to avoid dio.
+func hasLookupTable(f *gguf.GGUFFile) bool {
+	for _, t := range f.TensorInfos {
+		if strings.Contains(strings.ToLower(t.Name), "per_layer_token_embd") {
+			return true
+		}
+	}
+	return false
 }
 
 func kvType(s string) (gguf.GGMLType, error) {

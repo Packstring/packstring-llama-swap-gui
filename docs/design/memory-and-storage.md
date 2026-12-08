@@ -56,7 +56,7 @@ llama.cpp's `--cache-ram` defaults to 8 GiB per server and grows after load.
    - The tuner adds `--moe-cache-mib` in the MoE spill regime, scored on prompt and generation speed.
    - Single-vendor backends are preferred for the cache until Vulkan is verified.
 7. **Storage** ([#21](https://github.com/Packstring/packstring-llama-swap-gui/issues/21), [#22](https://github.com/Packstring/packstring-llama-swap-gui/issues/22)).
-   - Load mode is picked per model: `dio` for fully GPU-offloaded models on builds that support it, `mmap` otherwise.
+   - Load mode is picked per model: `dio` for fully GPU-offloaded models on builds whose flag catalogue supports `--load-mode` and whose commit headroom is healthy; `mmap` for CPU experts, lookup tables, partial offload, tight headroom, or older builds. The issue 14 run showed that `dio` copies CPU-side weights into committed host memory like `none`.
    - Startup models load one at a time.
    - Drive type is shown, and slow storage triggers a warning.
    - SSD wear and Dev Drive advice go in the docs. Packstring never adds Defender exclusions itself.

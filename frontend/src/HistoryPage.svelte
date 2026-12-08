@@ -150,7 +150,7 @@
   {#if error}<p class="err">{error}</p>{/if}
   {#if loading}
     <p class="muted empty">Reading request history…</p>
-  {:else if !(view?.records?.length)}
+  {:else if !(view?.records?.length) && !(view?.loads?.length)}
     <p class="muted empty">Nothing matches these filters.</p>
   {:else}
     <div class="table-wrap">
@@ -178,6 +178,19 @@
         </tbody>
       </table>
     </div>
+    {#if view?.loads?.length}
+      <h3>Model loads</h3>
+      <div class="table-wrap">
+        <table class="table load-table">
+          <thead><tr><th>Ready</th><th>Model</th><th>Load time</th></tr></thead>
+          <tbody>
+            {#each view.loads as load (load.key)}
+              <tr><td class="time">{when(load.readyAt)}</td><td class="model">{load.name || load.model}</td><td class="num">{duration(load.durationMs)}</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/if}
     <div class="foot muted small">{view?.total ?? 0} request{view?.total === 1 ? '' : 's'} · kept for 30 days or 50,000 rows</div>
   {/if}
 </section>
@@ -210,6 +223,7 @@
   .model { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
   .load { color: var(--warn); }
   .foot { justify-content: flex-end; }
+  h3 { margin: var(--sp-2) 0 0; }
   .empty { padding: 10px 0; }
   .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / .35); display: grid; place-items: center; z-index: 70; padding: var(--sp-4); }
   .dialog { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-4); max-width: min(900px, 100%); width: 100%; display: grid; gap: 10px; box-shadow: var(--shadow-lg); }
