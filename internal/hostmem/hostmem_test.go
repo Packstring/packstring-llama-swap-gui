@@ -27,3 +27,19 @@ func TestSharedGrowth(t *testing.T) {
 		t.Fatalf("growth = %#v", got)
 	}
 }
+
+func TestMemoryPoolRules(t *testing.T) {
+	stats := CommitStats{CommitLimitBytes: 85 << 30, PhysicalTotalBytes: 63 << 30}
+	if got := CommitPoolMiB(stats, 8192); got != 78848 {
+		t.Fatalf("commit pool = %d MiB, want 78848", got)
+	}
+	if !PoolFits(40000, 30000, 70000) || PoolFits(40000, 30001, 70000) {
+		t.Fatal("two GPU-fitting MoE spill reservations were not bounded by the RAM pool")
+	}
+	if !MappedFitsPhysical(stats, 8192, 55*1024) || MappedFitsPhysical(stats, 8192, 56*1024) {
+		t.Fatal("mapped physical-RAM boundary was not enforced")
+	}
+	if !LockedFits(stats, 8192, 55*1024) || LockedFits(stats, 8192, 56*1024) {
+		t.Fatal("mlock physical-RAM boundary was not enforced")
+	}
+}

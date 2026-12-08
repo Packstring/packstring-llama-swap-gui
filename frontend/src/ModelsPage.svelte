@@ -529,6 +529,7 @@
   let backendManual = $state(false);
   let ctx = $state(8192);
   let kv = $state('f16');
+  let cacheRamMiB = $state(1024);
   let loadMode = $state('');
   let lazyMode = $state('');
   let fitTarget = $state('');
@@ -550,6 +551,7 @@
     if (k) kv = k;
     const fa = val('--flash-attn');
     if (fa) flashAttn = fa;
+    cacheRamMiB = Number(val('--cache-ram') ?? 1024);
     loadMode = val('--load-mode') ?? (opts.some((o) => o.flag === '--mmap') ? 'mmap' : opts.some((o) => o.flag === '--no-mmap') ? 'none' : opts.some((o) => o.flag === '--direct-io') ? 'dio' : '');
     lazyMode = val('--lazy-mode') ?? '';
     fitTarget = val('--fit-target') ?? '';
@@ -613,6 +615,7 @@
     backend = '';
     backendManual = false;
     loadMode = '';
+    cacheRamMiB = 1024;
     lazyMode = '';
     fitTarget = '';
     cpuExperts = false;
@@ -674,6 +677,8 @@
           backend: backendManual ? backend : '',
           ctx,
           kv,
+          cacheRamMiB,
+          cacheRamSet: true,
           loadMode,
           lazyMode,
           fitTarget,
@@ -1274,6 +1279,8 @@
             <span>{gib(m.fileMiB)} GiB</span>
             {#if m.mmproj}<span class="tag">vision</span>{/if}
             {#if m.inConfig?.length}<span class="tag on">in llama-swap</span>{/if}
+            {#if m.driveKind && m.driveKind !== 'unknown'}<span class="tag storage-tag">{m.driveKind}{m.driveBus && m.driveBus !== 'unknown' ? ` · ${m.driveBus}` : ''}</span>{/if}
+            {#if m.storageWarning}<span class="tag storage-tag warn-tag" title={m.storageWarning}>storage warning</span>{/if}
           </div>
           <div class="row wrap small">
             {#each m.fits ?? [] as f}
@@ -1302,6 +1309,18 @@
       {:else}
         <h3 class="ellipsis" title={selected.path}>{selected.name}</h3>
         <p class="muted small ellipsis" title={selected.path}>{selected.path}</p>
+        <section class="storage-box">
+          <div class="row between wrap">
+            <strong>Model storage</strong>
+            <span>{selected.driveKind || 'unknown'}{selected.driveBus ? ` · ${selected.driveBus}` : ''}{selected.driveVolume ? ` · ${selected.driveVolume}` : ''}</span>
+          </div>
+          {#if selected.storageWarning}<p class="issue warning">{selected.storageWarning}</p>{/if}
+          {#if selected.slotSavePath}
+            <p class="small"><strong>Slot saves:</strong> <code>{selected.slotSavePath}</code></p>
+            <p class="muted small">{selected.slotSaveAdvice}</p>
+          {/if}
+          <p class="muted small">Packstring does not add Defender exclusions. Windows hard-fault sampling is not shown until its accounting is verified.</p>
+        </section>
         {#each selected.inConfig ?? [] as modelID}
           {@const configuredModel = configured.find((m) => m.id === modelID)}
           {#if configuredModel}
@@ -1623,6 +1642,11 @@
             <span class="muted small">Controls how the model file is read. The setting is translated for older builds.</span>
           </label>
           <label class="field">
+            <span class="lbl">Prompt cache RAM (MiB)</span>
+            <input class="num" type="number" min="0" bind:value={cacheRamMiB} />
+            <span class="muted small">Explicit per server. 1024 MiB is the measured default; 0 turns it off.</span>
+          </label>
+          <label class="field">
             <span class="lbl">Lazy tensor reading</span>
             <select bind:value={lazyMode}>
               <option value="">llama.cpp default</option><option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option>
@@ -1689,6 +1713,11 @@
               </div>
             {/each}
           </div>
+          {#if plan.ramPoolMiB}
+            <p class="muted small" class:warn={plan.ramStatus === 'wont-fit'}>
+              Host RAM reservation: {gib(plan.ramNeedMiB)} GiB total · {gib(plan.ramCommitMiB)} GiB commit · {gib(plan.ramMappedMiB)} GiB mapped · {gib(plan.ramSharedMiB)} GiB shared, from a {gib(plan.ramPoolMiB)} GiB commit pool.
+            </p>
+          {/if}
           {#if plan.correction}<p class="muted small">VRAM estimate adjusted {plan.correction}.</p>{/if}
           {#each plan.issues ?? [] as i}
             <p class="issue {i.level}">{i.message}</p>
@@ -1911,6 +1940,8 @@
   .meta { gap: 2px 10px; color: var(--muted); }
   .tag { border-radius: var(--r-pill); padding: 0 6px; background: var(--surface-2); }
   .tag.on { color: var(--ok); background: var(--ok-soft); }
+  .storage-tag { color: var(--muted); }
+  .warn-tag { color: var(--warn); background: var(--warn-soft); }
 
   .fit { font-size: var(--fs-xs); padding: 1px var(--sp-2); border-radius: var(--r-pill); white-space: nowrap; background: var(--surface-2); color: var(--muted); }
   .fit.fits, .fit.loaded { color: var(--ok); background: var(--ok-soft); }
@@ -1941,6 +1972,7 @@
   .gpu-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
   .benchmark-box, .recommendation-box { border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); display: grid; gap: 10px; background: var(--surface-2); }
+  .storage-box { border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); display: grid; gap: var(--sp-2); background: var(--surface-2); }
   .recommendation-box { gap: var(--sp-2); }
   .benchmark-box h3, .recommendation-box h3 { margin: 0; }
   .bench-builds { display: grid; gap: 5px; }

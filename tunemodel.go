@@ -91,6 +91,7 @@ func (m *ModelsService) PreviewTune(id string, settings lanes.Tuning) (ConfigPre
 	if err != nil {
 		return ConfigPreview{}, fmt.Errorf("couldn't rewrite cmd: %w", err)
 	}
+	cmd = lanes.EnsureCacheRam(cmd, estimator.DefaultCacheRamMiB)
 	text, err := configstore.SetValue(d.Text, []string{"models", id, "cmd"}, cmd)
 	if err != nil {
 		return ConfigPreview{}, fmt.Errorf("couldn't update cmd: %w", err)

@@ -28,7 +28,7 @@ func TestExpand(t *testing.T) {
 }
 
 func TestParse(t *testing.T) {
-	c := Parse(`C:\b\llama-server.exe --model=D:\m.gguf -dev Vulkan0,Vulkan2 -sm layer -ts 60,40 -c 8192 -b 2048 -ub 512 -ngl 99 -lm mmap -lzm on -fitt 1024,512 -cmoe -ncmoe 3 --moe-cache-mib 256 --spec-type draft-mtp -ctkd q8_0 -ctvd q4_0 -t 16 -np 2 --temp 0.7 --top-p=0.9 --repeat-penalty 1.1 --cache-type-v q8_0`)
+	c := Parse(`C:\b\llama-server.exe --model=D:\m.gguf -dev Vulkan0,Vulkan2 -sm layer -ts 60,40 -c 8192 -b 2048 -ub 512 -ngl 99 -lm mmap -lzm on -fitt 1024,512 -cmoe -ncmoe 3 --moe-cache-mib 256 --spec-type draft-mtp -ctkd q8_0 -ctvd q4_0 -t 16 -np 2 --temp 0.7 --top-p=0.9 --repeat-penalty 1.1 --cache-type-v q8_0 --slot-save-path D:\slots`)
 	if !c.LlamaServer || c.Model != `D:\m.gguf` || c.Port != "" || !reflect.DeepEqual(c.Devices, []string{"Vulkan0", "Vulkan2"}) || c.SplitMode != "layer" || c.TensorSplit != "60,40" {
 		t.Errorf("Parse = %+v", c)
 	}
@@ -40,6 +40,9 @@ func TestParse(t *testing.T) {
 	}
 	if c.LoadMode != "mmap" || c.LazyMode != "on" || c.FitTarget != "1024,512" || !c.CPUMoEAll || c.MoeCacheMiB != 256 || c.SpecType != "draft-mtp" || c.DraftKV != "q8_0" || c.DraftKVV != "q4_0" {
 		t.Errorf("Parse new flags = %+v", c)
+	}
+	if c.SlotSavePath != `D:\slots` {
+		t.Errorf("Parse slot save path = %q", c.SlotSavePath)
 	}
 	if c.Ctx != 8192 || c.Batch != 2048 || c.UBatch != 512 || c.GPULayers != 99 || c.CPUMoE != 3 || c.Threads != 16 || c.Parallel != 2 || c.Temp != 0.7 || c.TopP != 0.9 || c.RepeatPenalty != 1.1 {
 		t.Errorf("Parse tuning = %+v", c)
@@ -59,6 +62,15 @@ func TestParseOldLoadModeFlags(t *testing.T) {
 		if got := Parse(raw).LoadMode; got != want {
 			t.Errorf("Parse(%q).LoadMode = %q, want %q", raw, got, want)
 		}
+	}
+}
+
+func TestEnsureCacheRam(t *testing.T) {
+	if got := EnsureCacheRam("llama-server --model m.gguf", 1024); got != "llama-server --model m.gguf --cache-ram 1024" {
+		t.Fatalf("added cache = %q", got)
+	}
+	if got := EnsureCacheRam("llama-server --model m.gguf --cache-ram 0", 1024); got != "llama-server --model m.gguf --cache-ram 0" {
+		t.Fatalf("existing cache changed = %q", got)
 	}
 }
 

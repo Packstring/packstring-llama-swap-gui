@@ -19,7 +19,9 @@ Packstring does not replace llama-swap. It is not a chat app. Use a client such 
 - SYCL builds may need Intel's oneAPI Base Toolkit. Packstring finds `ONEAPI_ROOT` or the default `%ProgramFiles(x86)%\Intel\oneAPI` install and adds its runtime folders to the model's PATH. The Intel graphics driver still provides the Level Zero loader.
 - Estimates VRAM use, recommends placements, benchmarks backends, and provides per-model tuning.
 - Shows what a loaded model actually used on each GPU: weights, KV cache, compute buffers, draft or vision buffers, host RAM, and the pre-load estimate beside the measured total.
-- Before loading, checks Windows commit headroom against the model's current RAM estimate plus a safety margin. While a model runs, the Models and GPU lanes pages show its private commit, working set, and per-adapter shared system memory. A growing shared counter on the RTX 4070 is diagnosed as possible driver spill and only suggests NVIDIA's “Prefer No Sysmem Fallback” setting; Packstring never changes driver settings.
+- Splits each model's host estimate into Windows commit, file-mapped resident pages, and expected GPU shared-memory spill. GPU allocations are included in commit because WDDM backs them with system commit; mapped pages are shared once by resolved model path.
+- Adds a `ram` capacity pool beside the GPU pools. It is sized from the Windows commit limit minus configurable headroom, while mapped pages and `--mlock` are checked separately against physical RAM. Generated models always write an explicit `--cache-ram` (1024 MiB by default, 0 to disable).
+- Before loading, checks the predicted private commit plus the measured safety margin. While a model runs, the Models and GPU lanes pages show its private commit, working set, and per-adapter shared system memory. A growing shared counter on the RTX 4070 is diagnosed as possible driver spill and only suggests NVIDIA's “Prefer No Sysmem Fallback” setting; Packstring never changes driver settings.
 - The memory breakdown comes from `llama-server`'s own load log at log level 4. Existing models stay unchanged; their lane card can preview a `-lv 4` change for the next load (about 250 extra log lines), while newly added models use it by default.
 - Shows generation and prompt speed trends, average tok/W, GPU power against a known limit where available, and fan telemetry where the driver reports it.
 - Optionally shows measured GPU-only energy and electricity cost over the selected window; it never estimates whole-system power.
@@ -139,6 +141,14 @@ gh attestation verify <file> --repo Packstring/packstring-llama-swap-gui
    - service data, if you used the service: `%ProgramData%\Packstring` (needs an administrator).
 
 Your models and your llama-swap `config.yaml` stay where you put them. A Scoop install is removed with `scoop uninstall packstring` (steps 1 and 2 still apply; Packstring hides its own uninstall for Scoop and winget copies).
+
+### Model storage and SSD wear
+
+The Models page shows the drive behind each model as NVMe SSD, SATA SSD, HDD, USB, network, or unknown. On Windows Packstring checks the model's volume and the physical disk behind it; volumes spanning more than one disk are reported as unknown. Network paths and mapped network drives are called out because lazy model tables and CPU-resident MoE experts can make them much slower. When a configured model uses `--lazy-mode` or CPU experts on slower storage, the card suggests `--lazy-mode off` or moving the model to a local NVMe SSD.
+
+Reads do not normally wear out an SSD. The main write-related concerns are the page file when RAM is under pressure and llama.cpp slot saves. If a model command contains `--slot-save-path`, Packstring shows the destination and advises using a drive other than the OS/page-file drive. Slot-save size depends on the slot and context settings; Packstring does not invent a size until it has a measurement.
+
+A Windows Dev Drive is a reasonable place for a models folder when its performance and security trade-offs suit your machine. A narrow Microsoft Defender real-time scanning exclusion can reduce first-load overhead for very large model files, but it lowers protection for that folder and is an explicit Windows-user choice. Packstring never creates Defender exclusions. Live disk-thrash warnings are deferred until Windows process read counters and hard-page-fault accounting have been verified; `GetProcessIoCounters` may not include mmap page faults.
 
 ### Optional Windows service
 

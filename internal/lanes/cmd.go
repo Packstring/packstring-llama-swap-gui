@@ -42,6 +42,7 @@ type Cmd struct {
 	DraftKVV         string   `json:"draftKVV"`       // -ctvd / --cache-type-v-draft
 	Threads          int      `json:"threads"`        // -t / --threads
 	CacheRam         int      `json:"cacheRam"`       // --cache-ram, MiB of prompt cache
+	SlotSavePath     string   `json:"slotSavePath"`   // --slot-save-path
 	Parallel         int      `json:"parallel"`       // -np / --parallel
 	Temp             float64  `json:"temp"`           // --temp / --temperature
 	TopP             float64  `json:"topP"`           // --top-p
@@ -59,6 +60,15 @@ type Cmd struct {
 func (c Cmd) HasCacheRam() bool { return c.present["cacheRam"] }
 
 func (c Cmd) HasMoeCache() bool { return c.present["moeCacheMiB"] }
+
+// EnsureCacheRam makes the prompt-cache budget visible in a generated command
+// while leaving a hand-written value untouched.
+func EnsureCacheRam(raw string, mib int) string {
+	if Parse(raw).HasCacheRam() {
+		return raw
+	}
+	return strings.TrimSpace(raw) + fmt.Sprintf(" --cache-ram %d", max(mib, 0))
+}
 
 // Tuning is the subset of llama-server settings that can be changed from the
 // tune dialog. Strings preserve an omitted value, as well as values such as
@@ -298,6 +308,8 @@ func Parse(cmd string) Cmd {
 		case "--cache-ram":
 			c.CacheRam, _ = strconv.Atoi(next())
 			c.present["cacheRam"] = true
+		case "--slot-save-path":
+			c.SlotSavePath = next()
 		case "-np", "--parallel":
 			c.Parallel, _ = strconv.Atoi(next())
 			c.present["parallel"] = true

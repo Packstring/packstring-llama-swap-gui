@@ -219,7 +219,8 @@ switches intact for builds that do not advertise `--load-mode`.
 - A device picker showing each GPU's name, total VRAM, VRAM used by other processes (live), and which card drives the display (if detectable).
 - A ratio slider that appears when two or more devices are selected; ratios always add up to 100.
 - **Per-GPU fit bars:** estimate (weights + KV + compute buffer) + headroom against free VRAM, coloured green, amber (< 10 % spare) or red (won't fit). A "Suggest" button picks the split ratio that balances the spare VRAM on both cards.
-- **Windows host-memory check:** immediately before a load, Packstring compares the current estimate's RAM figure plus a safety margin with `CommitLimit − CommitTotal` from `GetPerformanceInfo`. It blocks a load that would exceed current commit headroom and warns when the page file is disabled or small. The RAM figure is a temporary input; issue #15 will replace it with a predicted private-commit figure.
+- **Windows host-memory check:** the estimator returns commit, mapped-resident and expected shared-memory figures. Commit includes WDDM-backed GPU allocations, host buffers, copied weights and explicit `--cache-ram`; mapped pages are counted once per resolved file path. Immediately before a load, Packstring compares predicted commit plus the measured safety margin with `CommitLimit − CommitTotal`, checks mapped pages against physical RAM, and guards `--mlock` below the physical-RAM reserve. The model card shows all three numbers.
+- **Host capacity pool:** generated models have a `ram` capacity entry equal to their commit plus mapped-resident estimate, and the capacity router gets a `ram` pool sized from the Windows commit limit minus configurable headroom. The model form always emits `--cache-ram` explicitly (1024 MiB by default; 0 disables it). A hand-written command without it is budgeted at llama.cpp's own 8 GiB default.
 - Context slider that recalculates the KV estimate live.
 
 **Validation rules (warnings, errors, and where each comes from)**
@@ -299,6 +300,14 @@ switches intact for builds that do not advertise `--load-mode`.
 ### 6.8 Settings
 
 The llama-swap binary path, config path, listen address and port, child or service mode, start with Windows, theme, and default model folders (scanned for `.gguf` files).
+
+### 6.9 Model storage
+
+The Models page reports the drive containing each model as NVMe SSD, SATA SSD, HDD, USB, network, or unknown. Windows detection uses the volume and the physical disk behind it (`StorageDeviceSeekPenaltyProperty` and `StorageDeviceProperty`); a volume spanning multiple disks is unknown. Results are cached per volume, and non-Windows builds return unknown.
+
+Configured models that use lazy reads or CPU-resident MoE experts get a warning when their storage is not NVMe, including network paths. The advice is to turn lazy mode off or move the model. If `--slot-save-path` is present, the card shows its destination and advises a drive other than the OS/page-file drive. Slot-save size is shown as unmeasured until #14 supplies a real value. Packstring never adds Defender exclusions; users may choose a narrow exclusion themselves after weighing the scanning and protection trade-off.
+
+The pure thrash detector accepts cumulative process read-byte and hard-fault samples and requires both to stay above caller-supplied thresholds for consecutive intervals. The Windows process sampler is intentionally not enabled yet: `GetProcessIoCounters` may not count mmap page faults, so the live warning needs confirmation from #14 before it is used in the UI.
 
 ## 7. Screens (MVP)
 
