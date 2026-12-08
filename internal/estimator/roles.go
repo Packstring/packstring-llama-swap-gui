@@ -3,6 +3,7 @@ package estimator
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	gguf "github.com/gpustack/gguf-parser-go"
@@ -84,28 +85,26 @@ type modelRoles struct {
 
 func analyzeRoles(f *gguf.GGUFFile, ctx int, keyType, valueType gguf.GGMLType) modelRoles {
 	var out modelRoles
-	known := map[string]bool{}
 	for _, t := range f.TensorInfos {
 		mib := bytesMiB(t.Bytes())
 		if rule, ok := roleRule(t.Name); ok {
-			known[t.Name] = true
 			placement := "main model"
 			if rule.Role == TensorRoleLookup {
 				placement = "CPU"
 				out.LookupMiB += mib
-				if !contains(out.LookupPatterns, rule.Pattern) {
+				if !slices.Contains(out.LookupPatterns, rule.Pattern) {
 					out.LookupPatterns = append(out.LookupPatterns, rule.Pattern)
-				}
-				if rule.Override != "" {
-					out.LookupOverrides = append(out.LookupOverrides, gguf.GGUFRunOverriddenTensor{
-						PatternRegex: roleRegex(rule.Pattern), BufferType: "CPU",
-					})
+					if rule.Override != "" {
+						out.LookupOverrides = append(out.LookupOverrides, gguf.GGUFRunOverriddenTensor{
+							PatternRegex: roleRegex(rule.Pattern), BufferType: "CPU",
+						})
+					}
 				}
 			}
 			out.Roles = append(out.Roles, TensorRole{Name: t.Name, Role: rule.Role, Placement: placement, MiB: mib, Override: rule.Override})
 			continue
 		}
-		if mib >= UnknownTableMiB && looksLikeUnknownTable(t.Name) && !known[t.Name] {
+		if mib >= UnknownTableMiB && looksLikeUnknownTable(t.Name) {
 			out.UnknownLarge = append(out.UnknownLarge, UnknownTensor{Name: t.Name, MiB: mib})
 		}
 	}
@@ -152,15 +151,6 @@ func looksLikeUnknownTable(name string) bool {
 func bytesMiB(n uint64) int {
 	const mib = uint64(1 << 20)
 	return int((n + mib - 1) / mib)
-}
-
-func contains(xs []string, want string) bool {
-	for _, x := range xs {
-		if x == want {
-			return true
-		}
-	}
-	return false
 }
 
 // layerKV mirrors llama.cpp's cache classification using the public metadata
