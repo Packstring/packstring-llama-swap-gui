@@ -17,6 +17,9 @@ const (
 
 func parseSystemProcessInformation(buf []byte) (map[int]uint64, error) {
 	const pointerSize = 8 // amd64 and arm64, the supported Windows targets
+	if ^uint(0)>>32 == 0 {
+		return nil, ErrUnsupported // the offsets above are for 64-bit Windows only
+	}
 	if len(buf) == 0 {
 		return nil, fmt.Errorf("empty SYSTEM_PROCESS_INFORMATION buffer")
 	}

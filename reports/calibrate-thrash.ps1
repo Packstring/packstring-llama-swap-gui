@@ -115,10 +115,14 @@ for ($i = 0; $i -lt $Seconds; $i++) {
     if ($previous) {
         $secondsElapsed = [math]::Max(($now - $previous.Time).TotalSeconds, 0.001)
         $readRate = ([double]$read - [double]$previous.ReadBytes) / $secondsElapsed
-        if ($systemWide -or $previous.SystemWide) {
+        if ($systemWide) {
             $faultRate = [double]$faults
-        } else {
+        } elseif (-not $previous.SystemWide) {
             $faultRate = ([double]$faults - [double]$previous.HardFaults) / $secondsElapsed
+        } else {
+            # Switched from the system-wide rate to a per-process cumulative
+            # count: there is no previous count to subtract, so skip this row.
+            $faultRate = $null
         }
         if ($readRate -ge 0 -and $faultRate -ge 0) {
             $rows.Add([pscustomobject]@{ Timestamp = $now.ToUniversalTime().ToString('o'); ReadBytes = $read; HardFaults = $faults; ReadBytesPerSecond = $readRate; HardFaultsPerSecond = $faultRate; HardFaultsSystemWide = $systemWide })

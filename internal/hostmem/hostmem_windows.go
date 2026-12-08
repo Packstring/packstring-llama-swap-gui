@@ -95,7 +95,7 @@ var systemFaultCounter struct {
 	sync.Mutex
 	counter    *pdhCounter
 	last       time.Time
-	cumulative uint64
+	cumulative float64 // kept fractional so low rates over short ticks aren't lost
 }
 
 // Commit reads the system-wide Windows commit counters. The values are in
@@ -223,11 +223,11 @@ func systemWideHardFaults() (map[int]uint64, error) {
 	if !systemFaultCounter.last.IsZero() {
 		seconds := now.Sub(systemFaultCounter.last).Seconds()
 		if seconds > 0 && items > 0 {
-			systemFaultCounter.cumulative += uint64(float64(items) * seconds)
+			systemFaultCounter.cumulative += float64(items) * seconds
 		}
 	}
 	systemFaultCounter.last = now
-	return map[int]uint64{0: systemFaultCounter.cumulative}, nil
+	return map[int]uint64{0: uint64(systemFaultCounter.cumulative)}, nil
 }
 
 // Close releases the long-lived PDH query used for shared-memory samples.
