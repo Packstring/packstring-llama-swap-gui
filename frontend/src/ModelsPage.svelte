@@ -1286,6 +1286,8 @@
             <span>{gib(m.fileMiB)} GiB</span>
             {#if m.mmproj}<span class="tag">vision</span>{/if}
             {#if m.inConfig?.length}<span class="tag on">in llama-swap</span>{/if}
+            {#if m.driveKind && m.driveKind !== 'unknown'}<span class="tag storage-tag">{m.driveKind}{m.driveBus && m.driveBus !== 'unknown' ? ` · ${m.driveBus}` : ''}</span>{/if}
+            {#if m.storageWarning}<span class="tag storage-tag warn-tag" title={m.storageWarning}>storage warning</span>{/if}
           </div>
           <div class="row wrap small">
             {#each m.fits ?? [] as f}
@@ -1314,6 +1316,18 @@
       {:else}
         <h3 class="ellipsis" title={selected.path}>{selected.name}</h3>
         <p class="muted small ellipsis" title={selected.path}>{selected.path}</p>
+        <section class="storage-box">
+          <div class="row between wrap">
+            <strong>Model storage</strong>
+            <span>{selected.driveKind || 'unknown'}{selected.driveBus ? ` · ${selected.driveBus}` : ''}{selected.driveVolume ? ` · ${selected.driveVolume}` : ''}</span>
+          </div>
+          {#if selected.storageWarning}<p class="issue warning">{selected.storageWarning}</p>{/if}
+          {#if selected.slotSavePath}
+            <p class="small"><strong>Slot saves:</strong> <code>{selected.slotSavePath}</code></p>
+            <p class="muted small">{selected.slotSaveAdvice}</p>
+          {/if}
+          <p class="muted small">Packstring does not add Defender exclusions. Windows hard-fault sampling is not shown until its accounting is verified.</p>
+        </section>
         {#each selected.inConfig ?? [] as modelID}
           {@const configuredModel = configured.find((m) => m.id === modelID)}
           {#if configuredModel}
@@ -1923,6 +1937,8 @@
   .meta { gap: 2px 10px; color: var(--muted); }
   .tag { border-radius: var(--r-pill); padding: 0 6px; background: var(--surface-2); }
   .tag.on { color: var(--ok); background: var(--ok-soft); }
+  .storage-tag { color: var(--muted); }
+  .warn-tag { color: var(--warn); background: var(--warn-soft); }
 
   .fit { font-size: var(--fs-xs); padding: 1px var(--sp-2); border-radius: var(--r-pill); white-space: nowrap; background: var(--surface-2); color: var(--muted); }
   .fit.fits, .fit.loaded { color: var(--ok); background: var(--ok-soft); }
@@ -1953,6 +1969,7 @@
   .gpu-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
   .benchmark-box, .recommendation-box { border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); display: grid; gap: 10px; background: var(--surface-2); }
+  .storage-box { border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); display: grid; gap: var(--sp-2); background: var(--surface-2); }
   .recommendation-box { gap: var(--sp-2); }
   .benchmark-box h3, .recommendation-box h3 { margin: 0; }
   .bench-builds { display: grid; gap: 5px; }

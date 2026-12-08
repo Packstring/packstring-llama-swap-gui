@@ -308,6 +308,14 @@ completed load.
 
 The llama-swap binary path, config path, listen address and port, child or service mode, start with Windows, theme, and default model folders (scanned for `.gguf` files).
 
+### 6.9 Model storage
+
+The Models page reports the drive containing each model as NVMe SSD, SATA SSD, HDD, USB, network, or unknown. Windows detection uses the volume and the physical disk behind it (`StorageDeviceSeekPenaltyProperty` and `StorageDeviceProperty`); a volume spanning multiple disks is unknown. Results are cached per volume, and non-Windows builds return unknown.
+
+Configured models that use lazy reads or CPU-resident MoE experts get a warning when their storage is not NVMe, including network paths. The advice is to turn lazy mode off or move the model. If `--slot-save-path` is present, the card shows its destination and advises a drive other than the OS/page-file drive. Slot-save size is shown as unmeasured until #14 supplies a real value. Packstring never adds Defender exclusions; users may choose a narrow exclusion themselves after weighing the scanning and protection trade-off.
+
+The pure thrash detector accepts cumulative process read-byte and hard-fault samples and requires both to stay above caller-supplied thresholds for consecutive intervals. The Windows process sampler is intentionally not enabled yet: `GetProcessIoCounters` may not count mmap page faults, so the live warning needs confirmation from #14 before it is used in the UI.
+
 ## 7. Screens (MVP)
 
 1. **GPU lanes** (home): one column per GPU, with live VRAM at the top and the models pinned to that GPU below (loaded or idle). Split models span the columns. Drag a model between lanes to re-pin it; "+ Add model" on each lane. This is the main view for separate mode.

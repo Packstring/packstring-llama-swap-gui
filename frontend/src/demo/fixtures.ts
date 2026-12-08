@@ -35,7 +35,7 @@ export const samples = (): G.Sample[] => [
 const cmd = (model: string, dev: string, ctx: number, extra: Partial<L.Cmd> = {}): L.Cmd => ({
   binary: 'C:\\Packstring\\builds\\b6123-vulkan\\llama-server.exe', args: [], model: `${MODELS}\\${model}`, port: '${PORT}', devices: [dev], splitMode: '', tensorSplit: '', mainGPU: 0, overrideTensor: [],
   ctx, batch: 2048, ubatch: 512, kv: 'q8_0', kvV: 'q8_0', flashAttn: 'on', gpuLayers: 999, loadMode: '', lazyMode: '', fitTarget: '', cpuMoeAll: false, cpuMoe: 0, moeCacheMiB: 0, specType: '', draftKV: '', draftKVV: '', threads: 0, cacheRam: 0, parallel: 2,
-  temp: 0.7, topP: 0.8, repeatPenalty: 1, logVerbosity: 4, hasLogVerbosity: true, mmproj: '', chatTemplate: '', chatTemplateFile: '', jinja: false, llamaServer: true, ...extra,
+  temp: 0.7, topP: 0.8, repeatPenalty: 1, logVerbosity: 4, hasLogVerbosity: true, mmproj: '', chatTemplate: '', chatTemplateFile: '', jinja: false, llamaServer: true, slotSavePath: '', ...extra,
 });
 
 const model = (id: string, name: string, file: string, dev: string, gpu: number, state: string, fileMiB: number, est: number, ctx: number, line: number, extra: Partial<L.Model> = {}): L.Model => ({
@@ -140,7 +140,7 @@ const fit = (gpu: number, free: number, need: number): M.GPUFit => ({
 });
 const lib = (file: string, name: string, arch: string, params: string, quant: string, fileMiB: number, need: number, inConfig: string[] | null, experts = 0): M.LibraryModel => ({
   path: `${MODELS}\\${file}`, name, folder: MODELS, root: MODELS, fileMiB, mmproj: '', arch, params, quant, maxCtx: 131072, needMiB: need,
-  fits: [fit(0, 9000, need), fit(1, 15800, need)], overall: need <= 15800 ? 'fits' : need <= 23900 ? 'fits-when-free' : 'split', inConfig, layers: 48, experts,
+  fits: [fit(0, 9000, need), fit(1, 15800, need)], overall: need <= 15800 ? 'fits' : need <= 23900 ? 'fits-when-free' : 'split', inConfig, layers: 48, experts, driveKind: 'unknown', driveBus: 'unknown',
 });
 export const library = (): M.LibraryView => ({
   defaultCtx: 16384, gpus, hidden: [],
