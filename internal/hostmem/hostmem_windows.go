@@ -32,19 +32,20 @@ const (
 	pdhNoInstance = 0x800007D1
 )
 
+// performanceInfo mirrors PERFORMANCE_INFORMATION. Every count after cb is a
+// SIZE_T (uintptr on 64-bit Windows), and PageSize comes after KernelNonpaged.
 type performanceInfo struct {
 	Size              uint32
-	PageSize          uint32
-	CommitTotal       uint64
-	CommitLimit       uint64
-	CommitPeak        uint64
-	PhysicalTotal     uint64
-	PhysicalAvailable uint64
-	SystemCache       uint64
-	KernelTotal       uint64
-	KernelPaged       uint64
-	KernelNonpaged    uint64
-	PageSizeUnused    uint64
+	CommitTotal       uintptr
+	CommitLimit       uintptr
+	CommitPeak        uintptr
+	PhysicalTotal     uintptr
+	PhysicalAvailable uintptr
+	SystemCache       uintptr
+	KernelTotal       uintptr
+	KernelPaged       uintptr
+	KernelNonpaged    uintptr
+	PageSize          uintptr
 	HandleCount       uint32
 	ProcessCount      uint32
 	ThreadCount       uint32
@@ -84,8 +85,8 @@ func (Windows) Commit() (CommitStats, error) {
 		return CommitStats{}, fmt.Errorf("GetPerformanceInfo: %w", err)
 	}
 	page := uint64(info.PageSize)
-	return CommitStats{CommitTotalBytes: info.CommitTotal * page, CommitLimitBytes: info.CommitLimit * page,
-		PhysicalTotalBytes: info.PhysicalTotal * page}, nil
+	return CommitStats{CommitTotalBytes: uint64(info.CommitTotal) * page, CommitLimitBytes: uint64(info.CommitLimit) * page,
+		PhysicalTotalBytes: uint64(info.PhysicalTotal) * page}, nil
 }
 
 // Process reads PrivateUsage and WorkingSetSize, then the per-adapter shared
@@ -219,17 +220,20 @@ func (c *pdhCounter) read() ([]counterItem, error) {
 		Value   int64
 	}
 	var size, count uint32
+	// PDH_STATUS is 32 bits; compare it as uint32 so a sign-extended return
+	// value still matches the error constants.
 	r, _, _ := procPdhGetFormattedArray.Call(c.counter, pdhFmtLarge, uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&count)), 0)
-	if r == pdhNoInstance || size == 0 {
+	status := uint32(r)
+	if status == pdhNoInstance || size == 0 {
 		return nil, errNoInstances
 	}
-	if r != pdhMoreData {
-		return nil, fmt.Errorf("PdhGetFormattedCounterArray (size): 0x%08x", r)
+	if status != pdhMoreData {
+		return nil, fmt.Errorf("PdhGetFormattedCounterArray (size): 0x%08x", status)
 	}
 	buf := make([]byte, size)
 	r, _, _ = procPdhGetFormattedArray.Call(c.counter, pdhFmtLarge, uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&buf[0])))
-	if r != 0 {
-		return nil, fmt.Errorf("PdhGetFormattedCounterArray: 0x%08x", r)
+	if status = uint32(r); status != 0 {
+		return nil, fmt.Errorf("PdhGetFormattedCounterArray: 0x%08x", status)
 	}
 	items := unsafe.Slice((*item)(unsafe.Pointer(&buf[0])), count)
 	out := make([]counterItem, 0, len(items))
@@ -240,16 +244,5 @@ func (c *pdhCounter) read() ([]counterItem, error) {
 }
 
 func utf16String(p *uint16) string {
-	if p == nil {
-		return ""
-	}
-	var values []uint16
-	for ptr := unsafe.Pointer(p); ; ptr = unsafe.Add(ptr, 2) {
-		value := *(*uint16)(ptr)
-		if value == 0 {
-			break
-		}
-		values = append(values, value)
-	}
-	return syscall.UTF16ToString(values)
+	return windows.UTF16PtrToString(p)
 }

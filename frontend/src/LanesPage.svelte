@@ -744,7 +744,7 @@
           <span>Working set: <strong>{formatMiB(m.hostMemory.workingSetMiB ?? 0)}</strong></span>
           <span>Shared GPU memory: <strong>{formatMiB(m.hostMemory.sharedMiB ?? 0)}</strong></span>
         </div>
-        {#each m.hostMemory.shared ?? [] as shared (shared.gpu.name)}
+        {#each m.hostMemory.shared ?? [] as shared, i (shared.gpu.uuid || shared.gpu.pci || `${shared.gpu.name}-${i}`)}
           {#if (shared.sharedMiB ?? 0) > 0}<div class="memory-host small"><span>{shared.gpu.name} shared</span><strong>{formatMiB(shared.sharedMiB ?? 0)}</strong></div>{/if}
         {/each}
         {#if m.hostMemory.sharedGrowing}<p class="warn small">Shared GPU memory is growing while this model runs; Windows may be spilling allocations into system RAM.</p>{/if}

@@ -67,6 +67,9 @@ func (s *LanesService) checkCommitBeforeLoad(id string) error {
 // commitEstimateMiB is the temporary #15 seam. It deliberately returns the
 // existing parser's RAM estimate rather than pretending it is private commit.
 func (m *ModelsService) commitEstimateMiB(id string) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
 	d, err := m.loadConfig()
 	if err != nil {
 		return 0, err
