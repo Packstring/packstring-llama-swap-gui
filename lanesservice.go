@@ -44,29 +44,33 @@ type LanesService struct {
 	devs     devices.Cache
 	flags    flagcatalogue.Cache
 
-	mu         sync.Mutex
-	gpuList    []gpu.GPU
-	loadErr    map[string]string             // model id -> why the last Load failed
-	loading    map[string]bool               // Load requested, llama-swap may not show it yet
-	diag       map[string]diagnose.Diagnosis // model id -> why it failed, in plain words
-	ready      map[string]time.Time          // models seen ready, since when (to notice crashes)
-	stopping   map[string]time.Time          // models Packstring is stopping on purpose
-	stages     map[string]*loadstage.Tracker // active model loads, by model ID
-	memory     map[string]*membreak.Parser   // current-load memory, by model ID
-	estimates  map[string]int                // pre-load estimate for the current attempt
-	cal        *calibration.Store
-	hostProbe  hostmem.Probe
-	host       map[string]hostmem.ProcessMemory
-	hostSeries map[string][]hostmem.ProcessMemory
+	mu            sync.Mutex
+	gpuList       []gpu.GPU
+	loadErr       map[string]string             // model id -> why the last Load failed
+	loading       map[string]bool               // Load requested, llama-swap may not show it yet
+	diag          map[string]diagnose.Diagnosis // model id -> why it failed, in plain words
+	ready         map[string]time.Time          // models seen ready, since when (to notice crashes)
+	stopping      map[string]time.Time          // models Packstring is stopping on purpose
+	stages        map[string]*loadstage.Tracker // active model loads, by model ID
+	memory        map[string]*membreak.Parser   // current-load memory, by model ID
+	estimates     map[string]int                // pre-load estimate for the current attempt
+	cal           *calibration.Store
+	hostProbe     hostmem.Probe
+	ioProbe       hostmem.IOProbe
+	host          map[string]hostmem.ProcessMemory
+	hostSeries    map[string][]hostmem.ProcessMemory
+	thrashSampler *hostmem.ThrashSampler
+	thrash        map[string]bool // model ID -> active disk-read episode
 
 	watchCancel context.CancelFunc // stops the background crash watch
 	watchDone   chan struct{}      // closed when it has stopped
-	powerMu     sync.Mutex         // serializes automatic profile changes
+	thrashDone  chan struct{}
+	powerMu     sync.Mutex // serializes automatic profile changes
 }
 
 func NewLanesService(sup *SupervisorService, gpus *GPUService) *LanesService {
 	s := &LanesService{sup: sup, gpus: gpus, loadErr: map[string]string{}, loading: map[string]bool{},
-		diag: map[string]diagnose.Diagnosis{}, ready: map[string]time.Time{}, stopping: map[string]time.Time{}, stages: map[string]*loadstage.Tracker{}, memory: map[string]*membreak.Parser{}, estimates: map[string]int{}, hostProbe: hostmem.Windows{}, host: map[string]hostmem.ProcessMemory{}, hostSeries: map[string][]hostmem.ProcessMemory{}}
+		diag: map[string]diagnose.Diagnosis{}, ready: map[string]time.Time{}, stopping: map[string]time.Time{}, stages: map[string]*loadstage.Tracker{}, memory: map[string]*membreak.Parser{}, estimates: map[string]int{}, hostProbe: hostmem.Windows{}, ioProbe: hostmem.Windows{}, host: map[string]hostmem.ProcessMemory{}, hostSeries: map[string][]hostmem.ProcessMemory{}, thrash: map[string]bool{}}
 	if dir, err := appDataDir(); err == nil {
 		if store, err := calibration.Open(filepath.Join(dir, "calibration.json")); err == nil {
 			s.cal = store

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -18,18 +19,24 @@ var (
 	psapi                    = syscall.NewLazyDLL("psapi.dll")
 	procGetPerformanceInfo   = psapi.NewProc("GetPerformanceInfo")
 	procGetProcessMemoryInfo = psapi.NewProc("GetProcessMemoryInfo")
+	procGetProcessIoCounters = syscall.NewLazyDLL("kernel32.dll").NewProc("GetProcessIoCounters")
 	pdh                      = syscall.NewLazyDLL("pdh.dll")
 	procPdhOpenQuery         = pdh.NewProc("PdhOpenQueryW")
 	procPdhAddEnglishCounter = pdh.NewProc("PdhAddEnglishCounterW")
 	procPdhCollectQueryData  = pdh.NewProc("PdhCollectQueryData")
 	procPdhGetFormattedArray = pdh.NewProc("PdhGetFormattedCounterArrayW")
+	procPdhGetFormattedValue = pdh.NewProc("PdhGetFormattedCounterValue")
 	procPdhCloseQuery        = pdh.NewProc("PdhCloseQuery")
+	ntdll                    = syscall.NewLazyDLL("ntdll.dll")
+	procNtQuerySystemInfo    = ntdll.NewProc("NtQuerySystemInformation")
 )
 
 const (
-	pdhFmtLarge   = 0x00000400
-	pdhMoreData   = 0x800007D2
-	pdhNoInstance = 0x800007D1
+	pdhFmtLarge                = 0x00000400
+	pdhMoreData                = 0x800007D2
+	pdhNoInstance              = 0x800007D1
+	ntStatusInfoLengthMismatch = 0xC0000004
+	systemProcessInformation   = 5
 )
 
 // performanceInfo mirrors PERFORMANCE_INFORMATION. Every count after cb is a
@@ -70,9 +77,25 @@ type pdhCounter struct {
 	counter uintptr
 }
 
+type ioCounters struct {
+	ReadOperationCount  uint64
+	WriteOperationCount uint64
+	OtherOperationCount uint64
+	ReadTransferCount   uint64
+	WriteTransferCount  uint64
+	OtherTransferCount  uint64
+}
+
 var sharedCounter struct {
 	sync.Mutex
 	counter *pdhCounter
+}
+
+var systemFaultCounter struct {
+	sync.Mutex
+	counter    *pdhCounter
+	last       time.Time
+	cumulative uint64
 }
 
 // Commit reads the system-wide Windows commit counters. The values are in
@@ -112,14 +135,117 @@ func (Windows) Process(pid int) (ProcessMemory, error) {
 	return ProcessMemory{PID: pid, PrivateBytes: uint64(counters.PrivateUsage), WorkingSetBytes: uint64(counters.WorkingSetSize), Shared: shared}, nil
 }
 
+// SampleIO gets all requested process read counters and walks the system
+// process list once for hard faults. If the NT query is unavailable, the
+// documented PDH system counter is integrated and marked system-wide.
+func (Windows) SampleIO(pids []int) (map[int]ProcessIO, error) {
+	requested := map[int]bool{}
+	for _, pid := range pids {
+		if pid > 0 {
+			requested[pid] = true
+		}
+	}
+	if len(requested) == 0 {
+		return map[int]ProcessIO{}, nil
+	}
+	hardFaults, err := queryHardFaults()
+	systemWide := false
+	if err != nil {
+		hardFaults, err = systemWideHardFaults()
+		if err != nil {
+			return nil, fmt.Errorf("hard-fault counters: %w", err)
+		}
+		systemWide = true
+	}
+	out := make(map[int]ProcessIO, len(requested))
+	for pid := range requested {
+		h, openErr := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+		if openErr != nil {
+			continue // the server exited between the process snapshot and this tick
+		}
+		var counters ioCounters
+		r, _, callErr := procGetProcessIoCounters.Call(uintptr(h), uintptr(unsafe.Pointer(&counters)))
+		windows.CloseHandle(h)
+		if r == 0 {
+			continue
+		}
+		row := ProcessIO{PID: pid, At: time.Now(), ReadBytes: counters.ReadTransferCount, HardFaults: hardFaults[pid], HardFaultsSystemWide: systemWide}
+		if systemWide {
+			row.HardFaults = hardFaults[0]
+		}
+		out[pid] = row
+		_ = callErr
+	}
+	return out, nil
+}
+
+func queryHardFaults() (map[int]uint64, error) {
+	bufferSize := uint32(256 * 1024)
+	for range 6 {
+		buf := make([]byte, bufferSize)
+		var returned uint32
+		status, _, _ := procNtQuerySystemInfo.Call(systemProcessInformation, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&returned)))
+		if uint32(status) == 0 {
+			return parseSystemProcessInformation(buf[:returned])
+		}
+		if uint32(status) != ntStatusInfoLengthMismatch {
+			return nil, fmt.Errorf("NtQuerySystemInformation: 0x%08x", uint32(status))
+		}
+		if returned > bufferSize {
+			bufferSize = returned + 64*1024
+		} else {
+			bufferSize *= 2
+		}
+	}
+	return nil, errors.New("NtQuerySystemInformation buffer did not settle")
+}
+
+func systemWideHardFaults() (map[int]uint64, error) {
+	systemFaultCounter.Lock()
+	defer systemFaultCounter.Unlock()
+	if systemFaultCounter.counter == nil {
+		counter, err := newCounter(`\Memory\Pages Input/sec`)
+		if err != nil {
+			return nil, err
+		}
+		// A rate counter needs two collections before it has a value. Prime it
+		// here so the first read below does not fail and recreate the counter.
+		procPdhCollectQueryData.Call(counter.query)
+		systemFaultCounter.counter = counter
+	}
+	items, err := systemFaultCounter.counter.readScalar()
+	if err != nil {
+		systemFaultCounter.counter.close()
+		systemFaultCounter.counter = nil
+		return nil, err
+	}
+	now := time.Now()
+	if !systemFaultCounter.last.IsZero() {
+		seconds := now.Sub(systemFaultCounter.last).Seconds()
+		if seconds > 0 && items > 0 {
+			systemFaultCounter.cumulative += uint64(float64(items) * seconds)
+		}
+	}
+	systemFaultCounter.last = now
+	return map[int]uint64{0: systemFaultCounter.cumulative}, nil
+}
+
 // Close releases the long-lived PDH query used for shared-memory samples.
 func (Windows) Close() error {
 	sharedCounter.Lock()
-	defer sharedCounter.Unlock()
 	if sharedCounter.counter != nil {
 		sharedCounter.counter.close()
 		sharedCounter.counter = nil
 	}
+	sharedCounter.Unlock()
+	systemFaultCounter.Lock()
+	if systemFaultCounter.counter != nil {
+		systemFaultCounter.counter.close()
+		systemFaultCounter.counter = nil
+	}
+	systemFaultCounter.last = time.Time{}
+	systemFaultCounter.cumulative = 0
+	systemFaultCounter.Unlock()
 	return nil
 }
 
@@ -241,6 +367,24 @@ func (c *pdhCounter) read() ([]counterItem, error) {
 		out = append(out, counterItem{name: utf16String(item.Name), value: item.Value})
 	}
 	return out, nil
+}
+
+func (c *pdhCounter) readScalar() (int64, error) {
+	if r, _, _ := procPdhCollectQueryData.Call(c.query); r != 0 {
+		return 0, fmt.Errorf("PdhCollectQueryData: 0x%08x", r)
+	}
+	var value struct {
+		CStatus uint32
+		Value   int64
+	}
+	var valueType uint32
+	if r, _, _ := procPdhGetFormattedValue.Call(c.counter, pdhFmtLarge, uintptr(unsafe.Pointer(&valueType)), uintptr(unsafe.Pointer(&value))); r != 0 {
+		return 0, fmt.Errorf("PdhGetFormattedCounterValue: 0x%08x", r)
+	}
+	if value.CStatus != 0 {
+		return 0, fmt.Errorf("Pdh counter status: 0x%08x", value.CStatus)
+	}
+	return value.Value, nil
 }
 
 func utf16String(p *uint16) string {

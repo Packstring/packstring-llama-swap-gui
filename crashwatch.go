@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/supervisor"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -20,12 +21,18 @@ func (s *LanesService) ServiceStartup(ctx context.Context, _ application.Service
 	_ = s.ServiceShutdown() // a second startup replaces the watch instead of leaking one
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
+	thrashDone := make(chan struct{})
 	s.mu.Lock()
-	s.watchCancel, s.watchDone = cancel, done
+	s.watchCancel, s.watchDone, s.thrashDone = cancel, done, thrashDone
+	s.thrashSampler = hostmem.NewThrashSampler(s, hostmem.ProvisionalThrashThresholds(), 5)
 	s.mu.Unlock()
 	go func() {
 		defer close(done)
 		s.crashWatch(ctx, crashWatchEvery, s.modelStates)
+	}()
+	go func() {
+		defer close(thrashDone)
+		s.thrashWatch(ctx, hostmem.ThrashSampleEvery)
 	}()
 	return nil
 }
@@ -37,12 +44,15 @@ func (s *LanesService) ServiceShutdown() error {
 		defer closer.Close()
 	}
 	s.mu.Lock()
-	cancel, done := s.watchCancel, s.watchDone
-	s.watchCancel, s.watchDone = nil, nil
+	cancel, done, thrashDone := s.watchCancel, s.watchDone, s.thrashDone
+	s.watchCancel, s.watchDone, s.thrashDone = nil, nil, nil
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
 		<-done
+		if thrashDone != nil {
+			<-thrashDone
+		}
 	}
 	return nil
 }

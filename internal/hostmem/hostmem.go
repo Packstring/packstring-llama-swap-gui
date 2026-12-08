@@ -3,7 +3,10 @@
 // the commit decision and shared-memory warning remain testable on every OS.
 package hostmem
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 var ErrUnsupported = errors.New("host memory probes are not supported on this OS")
 
@@ -39,10 +42,27 @@ type ProcessMemory struct {
 	Shared          []SharedUsage `json:"shared,omitempty"`
 }
 
+// ProcessIO is a cumulative per-process I/O sample. HardFaults comes from
+// SYSTEM_PROCESS_INFORMATION when possible; the fallback is the integrated
+// system-wide \\Memory\\Pages Input/sec counter and is marked below.
+type ProcessIO struct {
+	PID                  int       `json:"pid"`
+	At                   time.Time `json:"at"`
+	ReadBytes            uint64    `json:"readBytes"`
+	HardFaults           uint64    `json:"hardFaults"`
+	HardFaultsSystemWide bool      `json:"hardFaultsSystemWide"`
+}
+
 // Probe is implemented by the Windows collector and the other-OS stub.
 type Probe interface {
 	Commit() (CommitStats, error)
 	Process(pid int) (ProcessMemory, error)
+}
+
+// IOProbe samples all requested processes with one system process query.
+// Keeping this separate from Probe lets the existing memory path stay small.
+type IOProbe interface {
+	SampleIO(pids []int) (map[int]ProcessIO, error)
 }
 
 const (

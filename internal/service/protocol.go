@@ -41,6 +41,7 @@ const (
 	ActionListDevices    Action = "list-devices"
 	ActionListProcesses  Action = "list-processes"
 	ActionProcessMemory  Action = "process-memory"
+	ActionProcessIO      Action = "process-io"
 	ActionGateway        Action = "gateway"
 	ActionAdminEnroll    Action = "admin-enroll"
 	ActionAdminDevices   Action = "admin-devices"
@@ -153,6 +154,7 @@ type Response struct {
 	Gateway            *GatewayStatus          `json:"gateway,omitempty"`
 	Processes          []LlamaServerProcess    `json:"processes,omitempty"`
 	Memory             []hostmem.ProcessMemory `json:"memory,omitempty"`
+	IO                 []hostmem.ProcessIO     `json:"io,omitempty"`
 	RestoreState       string                  `json:"restoreState,omitempty"`
 	RestoreMessage     string                  `json:"restoreMessage,omitempty"`
 	RestoreCount       int                     `json:"restoreCount,omitempty"`
@@ -482,6 +484,21 @@ func (c *Client) ProcessMemory(ctx context.Context, pids []int) ([]hostmem.Proce
 		return nil, err
 	}
 	return r.Memory, nil
+}
+
+// ProcessIO asks the service to sample all requested llama-server children in
+// one Windows counter pass. This is additive so older GUI/service pairs keep
+// their existing memory request behaviour.
+func (c *Client) ProcessIO(ctx context.Context, pids []int) ([]hostmem.ProcessIO, error) {
+	if c == nil || c.transport == nil {
+		return nil, ErrUnavailable
+	}
+	req := Request{Version: ProtocolVersion, ID: fmt.Sprintf("%d", c.sequence.Add(1)), Action: ActionProcessIO, PIDs: append([]int(nil), pids...)}
+	r, err := c.callRequest(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return r.IO, nil
 }
 
 func (c *Client) AdminEnroll(ctx context.Context, enrollment AdminEnrollmentRequest) (AdminEnrollment, error) {

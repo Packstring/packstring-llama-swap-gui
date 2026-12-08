@@ -763,6 +763,9 @@
         {#if m.hostMemory.sharedGrowing}<p class="warn small">Shared GPU memory is growing while this model runs; Windows may be spilling allocations into system RAM.</p>{/if}
       </div>
     {/if}
+    {#if m.thrashWarning}
+      <p class="warn small" role="alert">{m.thrashWarning}</p>
+    {/if}
     {#if !m.memory && m.state === 'ready' && m.measuredMiB > 0}
       <p class="small calibration" class:warn={calibrationDelta(m) > 0.1}>
         Uses {gib(m.measuredMiB)} GiB (estimate was {gib(m.estimatedMiB)})

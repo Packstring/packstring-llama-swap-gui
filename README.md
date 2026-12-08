@@ -150,7 +150,15 @@ The Models page shows the drive behind each model as NVMe SSD, SATA SSD, HDD, US
 
 Reads do not normally wear out an SSD. The main write-related concerns are the page file when RAM is under pressure and llama.cpp slot saves. If a model command contains `--slot-save-path`, Packstring shows the destination and advises using a drive other than the OS/page-file drive. Slot-save size depends on the slot and context settings; Packstring does not invent a size until it has a measurement.
 
-A Windows Dev Drive is a reasonable place for a models folder when its performance and security trade-offs suit your machine. A narrow Microsoft Defender real-time scanning exclusion can reduce first-load overhead for very large model files, but it lowers protection for that folder and is an explicit Windows-user choice. Packstring never creates Defender exclusions. Live disk-thrash warnings are deferred until Windows process read counters and hard-page-fault accounting have been verified; `GetProcessIoCounters` may not include mmap page faults.
+A Windows Dev Drive is a reasonable place for a models folder when its performance and security trade-offs suit your machine. A narrow Microsoft Defender real-time scanning exclusion can reduce first-load overhead for very large model files, but it lowers protection for that folder and is an explicit Windows-user choice. Packstring never creates Defender exclusions.
+
+When a running model reads from disk constantly, the Lanes page warns once for that episode. The advice is to turn `--lazy-mode` off for lookup-table models, use fewer CPU experts or fewer concurrent models, and move the model to an NVMe drive when appropriate. Models that are still loading are not checked, since a load reads the whole file. The thresholds are provisional because the [#14](https://github.com/Packstring/packstring-llama-swap-gui/issues/14) measurements used a warm cache. Calibrate with a cold cache: reboot, or empty the standby list with Sysinternals RAMMap (`RAMMap64.exe -Et` in an elevated prompt), then load the model and sample the running server without changing it:
+
+```powershell
+.\reports\calibrate-thrash.ps1 -ProcessId 12345 -Seconds 120 -Output .\thrash-calibration.csv
+```
+
+The script writes per-second samples to CSV and min/median/p95 rates to the matching `.summary.txt` file. It never flushes caches or reboots Windows. Use those cold-cache results to replace the named provisional constants in `internal/hostmem/thrashing.go`.
 
 ### Optional Windows service
 
