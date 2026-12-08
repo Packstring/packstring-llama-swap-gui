@@ -445,6 +445,9 @@ func (s *SupervisorService) SaveSettings(set Settings) error {
 		if _, err := s.settings.update(func(cur *Settings) {
 			cur.LlamaSwapPath, cur.ConfigPath, cur.Listen, cur.AutoStart, cur.RestoreLastModels = set.LlamaSwapPath, set.ConfigPath, set.Listen, set.AutoStart, set.RestoreLastModels
 			cur.ElectricityPricePerKWh, cur.ElectricityCurrency = set.ElectricityPricePerKWh, set.ElectricityCurrency
+			if set.RAMHeadroomMiB > 0 {
+				cur.RAMHeadroomMiB = set.RAMHeadroomMiB
+			}
 		}); err != nil {
 			return err
 		}
@@ -471,6 +474,9 @@ func (s *SupervisorService) SaveSettings(set Settings) error {
 		cur.LlamaSwapPath, cur.ConfigPath, cur.Listen, cur.AutoStart, cur.RestoreLastModels = set.LlamaSwapPath, set.ConfigPath, set.Listen, set.AutoStart, set.RestoreLastModels
 		cur.ShowHistoryBodies = set.ShowHistoryBodies
 		cur.ElectricityPricePerKWh, cur.ElectricityCurrency = set.ElectricityPricePerKWh, set.ElectricityCurrency
+		if set.RAMHeadroomMiB > 0 {
+			cur.RAMHeadroomMiB = set.RAMHeadroomMiB
+		}
 	})
 	s.rebuild() // even if saving failed: the old supervisor is closed
 	if err != nil {

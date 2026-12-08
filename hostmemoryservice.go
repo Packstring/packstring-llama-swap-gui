@@ -11,12 +11,10 @@ import (
 	"github.com/packstring/packstring/internal/gpu"
 	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/lanes"
+	"github.com/packstring/packstring/internal/library"
 	"github.com/packstring/packstring/internal/logstore"
 	"github.com/packstring/packstring/internal/procs"
 )
-
-// TODO(#14): replace with a measured margin from the dev-box memory session.
-const commitMarginMiB = 1024
 
 type serverProcess struct {
 	PID         int
@@ -35,10 +33,60 @@ func (s *LanesService) commitStatus() *hostmem.CommitResult {
 	return &result
 }
 
-// checkCommitBeforeLoad uses estimator.Result.RAMMiB for now. #15 will
-// replace this small interface with its predicted private-commit figure.
+func (s *LanesService) commitStats() (hostmem.CommitStats, bool) {
+	if s == nil || s.hostProbe == nil {
+		return hostmem.CommitStats{}, false
+	}
+	stats, err := s.hostProbe.Commit()
+	return stats, err == nil && stats.CommitLimitBytes > 0
+}
+
+func (s *LanesService) ramPoolMiB() (int, bool) {
+	stats, ok := s.commitStats()
+	if !ok {
+		return 0, false
+	}
+	headroom := hostmem.DefaultRAMHeadroomMiB
+	if s.settings != nil && s.settings.get().RAMHeadroomMiB > 0 {
+		headroom = uint64(s.settings.get().RAMHeadroomMiB)
+	}
+	return int(hostmem.CommitPoolMiB(stats, headroom)), true
+}
+
+func (s *LanesService) physicalRAMMiB() (int, bool) {
+	stats, ok := s.commitStats()
+	if !ok {
+		return 0, false
+	}
+	return int(stats.PhysicalTotalBytes >> 20), true
+}
+
+func hostmemMappedFits(s *LanesService, mappedMiB int) bool {
+	stats, ok := s.commitStats()
+	if !ok {
+		return true // Linux and older agents have no Windows physical-RAM probe.
+	}
+	headroom := hostmem.DefaultRAMHeadroomMiB
+	if s.settings != nil && s.settings.get().RAMHeadroomMiB > 0 {
+		headroom = uint64(s.settings.get().RAMHeadroomMiB)
+	}
+	return hostmem.MappedFitsPhysical(stats, headroom, uint64(max(mappedMiB, 0)))
+}
+
+func hostmemLockedFits(s *LanesService, lockedMiB int) bool {
+	stats, ok := s.commitStats()
+	if !ok {
+		return true
+	}
+	headroom := hostmem.DefaultRAMHeadroomMiB
+	if s.settings != nil && s.settings.get().RAMHeadroomMiB > 0 {
+		headroom = uint64(s.settings.get().RAMHeadroomMiB)
+	}
+	return hostmem.LockedFits(stats, headroom, uint64(max(lockedMiB, 0)))
+}
+
 type commitEstimator interface {
-	commitEstimateMiB(id string) (int, error)
+	commitEstimate(id string) (estimator.Result, error)
 }
 
 func (s *LanesService) checkCommitBeforeLoad(id string) error {
@@ -46,15 +94,17 @@ func (s *LanesService) checkCommitBeforeLoad(id string) error {
 	if !ok || s.hostProbe == nil {
 		return nil
 	}
-	predictedMiB, err := estimator.commitEstimateMiB(id)
-	if err != nil || predictedMiB <= 0 {
+	prediction, err := estimator.commitEstimate(id)
+	if err != nil || prediction.CommitMiB <= 0 {
 		return nil
 	}
 	stats, err := s.hostProbe.Commit()
 	if err != nil {
 		return nil
 	}
-	result := hostmem.Check(stats, uint64(predictedMiB)<<20, commitMarginMiB<<20, hostmem.SmallPageFileMiB<<20)
+	result := hostmem.Check(stats, uint64(prediction.CommitMiB)<<20,
+		hostmem.CommitMarginMiB<<20,
+		hostmem.SmallPageFileMiB<<20)
 	if result.Warning != "" {
 		logEvent(id, logstore.Warn, "Windows memory check: %s", result.Warning)
 	}
@@ -64,19 +114,17 @@ func (s *LanesService) checkCommitBeforeLoad(id string) error {
 	return nil
 }
 
-// commitEstimateMiB is the temporary #15 seam. It deliberately returns the
-// existing parser's RAM estimate rather than pretending it is private commit.
-func (m *ModelsService) commitEstimateMiB(id string) (int, error) {
+func (m *ModelsService) commitEstimate(id string) (estimator.Result, error) {
 	if m == nil {
-		return 0, nil
+		return estimator.Result{}, nil
 	}
 	d, err := m.loadConfig()
 	if err != nil {
-		return 0, err
+		return estimator.Result{}, err
 	}
 	models, err := configstore.Models(d.Text)
 	if err != nil {
-		return 0, err
+		return estimator.Result{}, err
 	}
 	for _, model := range models {
 		if model.ID != id {
@@ -84,7 +132,7 @@ func (m *ModelsService) commitEstimateMiB(id string) (int, error) {
 		}
 		command := lanes.Parse(lanes.Expand(model.Cmd, model.ID, model.Macros, configstore.GlobalMacros(d.Text)))
 		if command.Model == "" {
-			return 0, nil
+			return estimator.Result{}, nil
 		}
 		ctx := command.Ctx
 		if ctx <= 0 {
@@ -92,15 +140,20 @@ func (m *ModelsService) commitEstimateMiB(id string) (int, error) {
 		}
 		split, ok := profileSplit(command.TensorSplit)
 		if !ok {
-			return 0, fmt.Errorf("%s has an invalid tensor split", id)
+			return estimator.Result{}, fmt.Errorf("%s has an invalid tensor split", id)
 		}
-		result, err := estimator.Estimate(estimator.Request{Model: command.Model, MMProj: command.MMProj, Ctx: ctx, KVTypeK: profileKV(command.KV), KVTypeV: profileKV(command.KVV), FlashAttn: command.FlashAttn != "off", Split: split})
+		result, err := estimator.Estimate(estimator.Request{
+			Model: command.Model, MMProj: command.MMProj, Ctx: ctx, KVTypeK: profileKV(command.KV), KVTypeV: profileKV(command.KVV),
+			FlashAttn: command.FlashAttn != "off", Split: split, Backend: library.FrameworkOf(command.Binary), LoadMode: command.LoadMode,
+			Parallel: command.Parallel, CacheRam: command.CacheRam, CacheRamSet: command.HasCacheRam(), CPUExperts: command.CPUMoEAll,
+			CPUExpertLayers: command.CPUMoE, OverrideTensor: command.OverrideTensor,
+		})
 		if err != nil {
-			return 0, err
+			return estimator.Result{}, err
 		}
-		return result.RAMMiB, nil
+		return result, nil
 	}
-	return 0, fmt.Errorf("%s isn't in config.yaml", id)
+	return estimator.Result{}, fmt.Errorf("%s isn't in config.yaml", id)
 }
 
 func (s *LanesService) serverProcesses(root int) []serverProcess {

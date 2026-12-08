@@ -65,6 +65,15 @@ func TestParseOldLoadModeFlags(t *testing.T) {
 	}
 }
 
+func TestEnsureCacheRam(t *testing.T) {
+	if got := EnsureCacheRam("llama-server --model m.gguf", 1024); got != "llama-server --model m.gguf --cache-ram 1024" {
+		t.Fatalf("added cache = %q", got)
+	}
+	if got := EnsureCacheRam("llama-server --model m.gguf --cache-ram 0", 1024); got != "llama-server --model m.gguf --cache-ram 0" {
+		t.Fatalf("existing cache changed = %q", got)
+	}
+}
+
 func TestParseLogVerbosityAliases(t *testing.T) {
 	for _, raw := range []string{
 		`llama-server --model m.gguf -lv 3`,

@@ -173,10 +173,10 @@ Big MoE models keep experts in system RAM, newer models ship tables meant to sta
 
 | # | Issue | Size | Priority | Status |
 |---|---|---|---|---|
-| [#14](https://github.com/Packstring/packstring-llama-swap-gui/issues/14) | Measure RAM, commit and SSD behaviour of MoE and lookup-table models on the dev box | S | P1 (first) | Open |
-| [#15](https://github.com/Packstring/packstring-llama-swap-gui/issues/15) | Split the RAM estimate into commit, mapped and shared memory | M | P1 | Open |
-| [#16](https://github.com/Packstring/packstring-llama-swap-gui/issues/16) | Host-RAM capacity pool next to the GPU pools; explicit `--cache-ram` | M | P1 | Open |
-| [#17](https://github.com/Packstring/packstring-llama-swap-gui/issues/17) | Windows memory probes: commit check before launch, per-process measurement after load, sysmem-fallback detection | M | P1 | Done 2026-12-08; margins use the issue 14 numbers next |
+| [#14](https://github.com/Packstring/packstring-llama-swap-gui/issues/14) | Measure RAM, commit and SSD behaviour of MoE and lookup-table models on the dev box | S | P1 (first) | Done 2026-12-08 |
+| [#15](https://github.com/Packstring/packstring-llama-swap-gui/issues/15) | Split the RAM estimate into commit, mapped and shared memory | M | P1 | Done 2026-12-08 |
+| [#16](https://github.com/Packstring/packstring-llama-swap-gui/issues/16) | Host-RAM capacity pool next to the GPU pools; explicit `--cache-ram` | M | P1 | Done 2026-12-08 |
+| [#17](https://github.com/Packstring/packstring-llama-swap-gui/issues/17) | Windows memory probes: commit check before launch, per-process measurement, sysmem-fallback detection and measured margins | M | P1 | Done 2026-12-08 |
 | [#18](https://github.com/Packstring/packstring-llama-swap-gui/issues/18) | Lookup-table tensors and per-layer KV across model families (Qwen4, Gemma per-layer embeddings, Engram, SSM/linear attention, sliding window) | M–L | P1 | Done 2026-12-08 |
 | [#19](https://github.com/Packstring/packstring-llama-swap-gui/issues/19) | Flag catalog: `--load-mode`, `--lazy-mode`, `--fit-target`, `-cmoe`, `--moe-cache-mib`, MTP | S–M | P2 | Done 2026-12-08 |
 | [#20](https://github.com/Packstring/packstring-llama-swap-gui/issues/20) | Tune `--moe-cache-mib` in the MoE spill regime; prefer single-vendor backends for it | M | P2 | Open |
