@@ -152,3 +152,13 @@ func TestNoFalseOutOfMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedMemoryWarningOnlyCallsOutGrowing4070(t *testing.T) {
+	d, ok := SharedMemoryWarning(Input{Model: "big", Shared: []Shared{{Adapter: "NVIDIA GeForce RTX 4070 Ti SUPER", MiB: 2048, Growing: true}}})
+	if !ok || d.Cause != SharedMemory || !strings.Contains(d.Title, "4070") || !strings.Contains(strings.Join(d.Advice, "\n"), "Prefer No Sysmem Fallback") {
+		t.Fatalf("warning = %+v, %v", d, ok)
+	}
+	if _, ok := SharedMemoryWarning(Input{Model: "big", Shared: []Shared{{Adapter: "NVIDIA GeForce RTX 4070 Ti SUPER", MiB: 2048}}}); ok {
+		t.Fatal("single non-growing reading was called spill")
+	}
+}

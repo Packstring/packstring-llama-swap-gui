@@ -219,6 +219,7 @@ switches intact for builds that do not advertise `--load-mode`.
 - A device picker showing each GPU's name, total VRAM, VRAM used by other processes (live), and which card drives the display (if detectable).
 - A ratio slider that appears when two or more devices are selected; ratios always add up to 100.
 - **Per-GPU fit bars:** estimate (weights + KV + compute buffer) + headroom against free VRAM, coloured green, amber (< 10 % spare) or red (won't fit). A "Suggest" button picks the split ratio that balances the spare VRAM on both cards.
+- **Windows host-memory check:** immediately before a load, Packstring compares the current estimate's RAM figure plus a safety margin with `CommitLimit − CommitTotal` from `GetPerformanceInfo`. It blocks a load that would exceed current commit headroom and warns when the page file is disabled or small. The RAM figure is a temporary input; issue #15 will replace it with a predicted private-commit figure.
 - Context slider that recalculates the KV estimate live.
 
 **Validation rules (warnings, errors, and where each comes from)**
@@ -242,6 +243,7 @@ switches intact for builds that do not advertise `--load-mode`.
 ### 6.4 GPUs view (G4)
 
 - Polls every 1–2 s. Per GPU: name, vendor, total/used/free VRAM; utilisation, temperature and power where the vendor provides them. VRAM used by llama-swap models and by other processes is shown separately (by matching process IDs via the "GPU Process Memory" counters).
+- For each running `llama-server`, Windows-only probes show `PrivateUsage`, working set, and `GPU Process Memory(pid_*)\Shared Usage` per adapter on the Models and GPU lanes pages. A series of shared-memory samples is used to detect growth; the diagnosis suggests NVIDIA's “Prefer No Sysmem Fallback” for a 4070 but never changes the driver.
 - **Provider interface:** `type Provider interface { Name() string; List() ([]GPU, error); Sample() ([]Sample, error) }`.
   - MVP `windows` provider (any vendor): DXGI `EnumAdapters1`/`QueryVideoMemoryInfo` for the adapter list and budgets, plus `\GPU Adapter Memory(*)\Dedicated Usage` counters, joined by adapter LUID.
   - MVP `nvidia` provider: `nvidia-smi` for utilisation, temperature and power.

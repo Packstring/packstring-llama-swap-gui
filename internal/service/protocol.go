@@ -15,6 +15,7 @@ import (
 
 	"github.com/packstring/packstring/internal/adminapi"
 	"github.com/packstring/packstring/internal/gpu"
+	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/langateway"
 	"github.com/packstring/packstring/internal/power"
 	"github.com/packstring/packstring/internal/supervisor"
@@ -39,6 +40,7 @@ const (
 	ActionLinesSince     Action = "lines-since"
 	ActionListDevices    Action = "list-devices"
 	ActionListProcesses  Action = "list-processes"
+	ActionProcessMemory  Action = "process-memory"
 	ActionGateway        Action = "gateway"
 	ActionAdminEnroll    Action = "admin-enroll"
 	ActionAdminDevices   Action = "admin-devices"
@@ -85,6 +87,7 @@ type Request struct {
 	PowerRequest   *power.SetRequest `json:"powerRequest,omitempty"`
 	PowerIdentity  gpu.Identity      `json:"powerIdentity,omitempty"`
 	PowerAutomatic *bool             `json:"powerAutomatic,omitempty"`
+	PIDs           []int             `json:"pids,omitempty"`
 }
 
 // GatewayConfig contains only the service-safe LAN gateway settings. Key
@@ -142,25 +145,26 @@ type Response struct {
 	ServiceVersion string             `json:"serviceVersion,omitempty"`
 	// PackstringVersion is the version of the Packstring.exe process that
 	// owns this pipe. ServiceVersion remains llama-swap's version.
-	PackstringVersion  string               `json:"packstringVersion,omitempty"`
-	Logs               []string             `json:"logs,omitempty"`
-	DeviceOutput       string               `json:"deviceOutput,omitempty"`
-	Lines              []LogLine            `json:"lines,omitempty"`
-	NextSeq            int64                `json:"nextSeq,omitempty"`
-	Gateway            *GatewayStatus       `json:"gateway,omitempty"`
-	Processes          []LlamaServerProcess `json:"processes,omitempty"`
-	RestoreState       string               `json:"restoreState,omitempty"`
-	RestoreMessage     string               `json:"restoreMessage,omitempty"`
-	RestoreCount       int                  `json:"restoreCount,omitempty"`
-	AdminCertificate   []byte               `json:"adminCertificate,omitempty"`
-	AdminCACertificate []byte               `json:"adminCaCertificate,omitempty"`
-	AdminFingerprint   string               `json:"adminFingerprint,omitempty"`
-	AdminListen        string               `json:"adminListen,omitempty"`
-	AdminDevice        *adminapi.Device     `json:"adminDevice,omitempty"`
-	AdminDevices       []adminapi.Device    `json:"adminDevices,omitempty"`
-	PowerSnapshot      *power.Snapshot      `json:"powerSnapshot,omitempty"`
-	PowerDevice        *power.Device        `json:"powerDevice,omitempty"`
-	PowerEnergyMiliJ   uint64               `json:"powerEnergyMillijoules,omitempty"`
+	PackstringVersion  string                  `json:"packstringVersion,omitempty"`
+	Logs               []string                `json:"logs,omitempty"`
+	DeviceOutput       string                  `json:"deviceOutput,omitempty"`
+	Lines              []LogLine               `json:"lines,omitempty"`
+	NextSeq            int64                   `json:"nextSeq,omitempty"`
+	Gateway            *GatewayStatus          `json:"gateway,omitempty"`
+	Processes          []LlamaServerProcess    `json:"processes,omitempty"`
+	Memory             []hostmem.ProcessMemory `json:"memory,omitempty"`
+	RestoreState       string                  `json:"restoreState,omitempty"`
+	RestoreMessage     string                  `json:"restoreMessage,omitempty"`
+	RestoreCount       int                     `json:"restoreCount,omitempty"`
+	AdminCertificate   []byte                  `json:"adminCertificate,omitempty"`
+	AdminCACertificate []byte                  `json:"adminCaCertificate,omitempty"`
+	AdminFingerprint   string                  `json:"adminFingerprint,omitempty"`
+	AdminListen        string                  `json:"adminListen,omitempty"`
+	AdminDevice        *adminapi.Device        `json:"adminDevice,omitempty"`
+	AdminDevices       []adminapi.Device       `json:"adminDevices,omitempty"`
+	PowerSnapshot      *power.Snapshot         `json:"powerSnapshot,omitempty"`
+	PowerDevice        *power.Device           `json:"powerDevice,omitempty"`
+	PowerEnergyMiliJ   uint64                  `json:"powerEnergyMillijoules,omitempty"`
 }
 
 type AdminEnrollmentRequest struct {
@@ -464,6 +468,20 @@ func (c *Client) LlamaServerProcesses(ctx context.Context) ([]LlamaServerProcess
 		return nil, err
 	}
 	return r.Processes, nil
+}
+
+// ProcessMemory asks the service to measure its own llama-server children.
+// This keeps service-mode probes inside the service account's process access.
+func (c *Client) ProcessMemory(ctx context.Context, pids []int) ([]hostmem.ProcessMemory, error) {
+	if c == nil || c.transport == nil {
+		return nil, ErrUnavailable
+	}
+	req := Request{Version: ProtocolVersion, ID: fmt.Sprintf("%d", c.sequence.Add(1)), Action: ActionProcessMemory, PIDs: append([]int(nil), pids...)}
+	r, err := c.callRequest(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return r.Memory, nil
 }
 
 func (c *Client) AdminEnroll(ctx context.Context, enrollment AdminEnrollmentRequest) (AdminEnrollment, error) {
