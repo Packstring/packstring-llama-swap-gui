@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/packstring/packstring/internal/gpu"
 )
@@ -99,6 +100,7 @@ type RegimeInput struct {
 	GPUs           []GPU
 	FullOnGPU      bool
 	ExpertCount    int
+	ExpertLayers   int
 	ExpertLayerMiB int
 }
 
@@ -124,7 +126,8 @@ func Classify(in RegimeInput) RegimeResult {
 	if in.ExpertCount > 0 && in.ExpertLayerMiB > 0 {
 		// A MoE model that misses only because its experts consume the
 		// remaining space can be rescued by moving expert layers to RAM.
-		for cpu := 1; cpu <= 4; cpu++ {
+		maxCPU := max(4, in.ExpertLayers)
+		for cpu := 1; cpu <= maxCPU; cpu++ {
 			fits := true
 			for i, need := range in.EstimateMiB {
 				if need-cpu*in.ExpertLayerMiB > in.GPUs[i].FreeMiB-in.GPUs[i].Headroom {
@@ -148,6 +151,8 @@ type Candidate struct {
 	Threads        int      `json:"threads,omitempty"`
 	CacheRAM       int      `json:"cacheRam,omitempty"`
 	CacheRAMSet    bool     `json:"cacheRamSet,omitempty"`
+	MoeCacheMiB    int      `json:"moeCacheMiB,omitempty"`
+	MoeCacheSet    bool     `json:"moeCacheSet,omitempty"`
 	KV             string   `json:"kv,omitempty"`
 	KVV            string   `json:"kvV,omitempty"`
 	FlashAttn      string   `json:"flashAttn,omitempty"`
@@ -158,10 +163,13 @@ type Candidate struct {
 }
 
 type GridInput struct {
-	Seed     Candidate
-	Regime   Regime
-	GPUCount int
-	Supports map[string]bool
+	Seed           Candidate
+	Regime         Regime
+	GPUCount       int
+	Supports       map[string]bool
+	ExpertBytesMiB int
+	ExpertLayers   int
+	CacheMaxMiB    int
 }
 
 func Grid(in GridInput) []Candidate {
@@ -198,10 +206,35 @@ func Grid(in GridInput) []Candidate {
 		out = append(out, c)
 	}
 	if in.Regime == MoESpill {
-		for _, cpu := range []int{0, max(1, seed.CPUMoE), max(2, seed.CPUMoE*2)} {
+		cpus := []int{0, max(1, seed.CPUMoE), max(2, seed.CPUMoE*2), in.ExpertLayers}
+		cacheValues := []int{0}
+		if hasSupport(in.Supports, "--moe-cache-mib") {
+			if in.ExpertBytesMiB > 0 {
+				cacheValues = append(cacheValues, max(1, in.ExpertBytesMiB/10))
+			}
+			cacheValues = append(cacheValues, in.CacheMaxMiB)
+			if seed.MoeCacheSet || seed.MoeCacheMiB > 0 {
+				cacheValues = append(cacheValues, seed.MoeCacheMiB)
+			}
+		}
+		cacheValues = uniquePositiveOrZero(cacheValues)
+		// Keep the cache as a real dimension without allowing the MoE grid to
+		// explode: every cache size gets each CPU-expert placement once.
+		for _, cache := range cacheValues {
+			for _, cpu := range cpus {
+				c := seed
+				c.CPUMoE, c.Ubatch = cpu, seed.Ubatch
+				c.MoeCacheMiB, c.MoeCacheSet = cache, hasSupport(in.Supports, "--moe-cache-mib")
+				add(c)
+			}
+		}
+		for _, cpu := range cpus {
 			for _, ub := range vals {
 				c := seed
 				c.CPUMoE, c.Ubatch = cpu, ub
+				if hasSupport(in.Supports, "--moe-cache-mib") {
+					c.MoeCacheMiB, c.MoeCacheSet = 0, true
+				}
 				add(c)
 			}
 		}
@@ -216,6 +249,23 @@ func Grid(in GridInput) []Candidate {
 			c.TensorSplit = split
 			add(c)
 		}
+	}
+	return out
+}
+
+func hasSupport(supports map[string]bool, flag string) bool {
+	return len(supports) == 0 || supports[flag]
+}
+
+func uniquePositiveOrZero(values []int) []int {
+	seen := map[int]bool{}
+	out := make([]int, 0, len(values))
+	for _, value := range values {
+		if value < 0 || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
 	}
 	return out
 }
@@ -247,7 +297,7 @@ func nearbySplits(seed []int) [][]int {
 
 func contains(xs []Candidate, want Candidate) bool {
 	for _, x := range xs {
-		if x.Context == want.Context && x.Batch == want.Batch && x.Ubatch == want.Ubatch && x.CPUMoE == want.CPUMoE && x.Threads == want.Threads && x.CacheRAM == want.CacheRAM && x.CacheRAMSet == want.CacheRAMSet && x.KV == want.KV && x.KVV == want.KVV && x.FlashAttn == want.FlashAttn && x.DraftType == want.DraftType && x.DraftMax == want.DraftMax && x.MainGPU == want.MainGPU && slicesEqual(x.TensorSplit, want.TensorSplit) {
+		if x.Context == want.Context && x.Batch == want.Batch && x.Ubatch == want.Ubatch && x.CPUMoE == want.CPUMoE && x.Threads == want.Threads && x.CacheRAM == want.CacheRAM && x.CacheRAMSet == want.CacheRAMSet && x.MoeCacheMiB == want.MoeCacheMiB && x.MoeCacheSet == want.MoeCacheSet && x.KV == want.KV && x.KVV == want.KVV && x.FlashAttn == want.FlashAttn && x.DraftType == want.DraftType && x.DraftMax == want.DraftMax && x.MainGPU == want.MainGPU && slicesEqual(x.TensorSplit, want.TensorSplit) {
 			return true
 		}
 	}
@@ -307,6 +357,9 @@ func median(v []float64) float64 {
 func spread(v []float64) float64 { return v[len(v)-1] - v[0] }
 
 func Keep(defaultScore, candidate Score) (bool, string) {
+	if candidate.PromptTokS < defaultScore.PromptTokS*0.85 {
+		return false, fmt.Sprintf("prompt speed fell from %.1f to %.1f tok/s", defaultScore.PromptTokS, candidate.PromptTokS)
+	}
 	if candidate.GenerationTokS <= defaultScore.GenerationTokS+maxFloat(defaultScore.GenerationNoise, candidate.GenerationNoise) {
 		return false, fmt.Sprintf("%.1f tok/s versus %.1f tok/s; the improvement is inside the noise band", candidate.GenerationTokS, defaultScore.GenerationTokS)
 	}
@@ -315,6 +368,13 @@ func Keep(defaultScore, candidate Score) (bool, string) {
 
 func max(a, b int) int {
 	if a > b {
+		return a
+	}
+	return b
+}
+
+func min(a, b int) int {
+	if a < b {
 		return a
 	}
 	return b
@@ -374,6 +434,9 @@ func RenderSupported(c Candidate, supports map[string]bool) []string {
 	if (c.CacheRAM > 0 || c.CacheRAMSet) && (len(supports) == 0 || supports["--cache-ram"]) {
 		out = append(out, "--cache-ram", fmt.Sprint(c.CacheRAM))
 	}
+	if (c.MoeCacheMiB > 0 || c.MoeCacheSet) && (len(supports) == 0 || supports["--moe-cache-mib"]) {
+		out = append(out, "--moe-cache-mib", fmt.Sprint(c.MoeCacheMiB))
+	}
 	if c.KV != "" && has("-ctk", "--cache-type-k") {
 		out = append(out, spell("-ctk", "--cache-type-k"), c.KV)
 	}
@@ -432,6 +495,190 @@ type Scored struct {
 	Score     Score     `json:"score"`
 	Output    string    `json:"output,omitempty"`
 	VRAMMiB   []int     `json:"vramMiB,omitempty"`
+}
+
+// CacheAllocation distributes the one llama.cpp cache value across the
+// selected devices. A single-GPU run keeps the whole cache on that GPU.
+func CacheAllocation(cacheMiB int, split []int, gpuCount int) []int {
+	if cacheMiB <= 0 || gpuCount <= 0 {
+		return make([]int, gpuCount)
+	}
+	if len(split) != gpuCount {
+		split = equalSplit(gpuCount)
+	}
+	total := 0
+	for _, share := range split {
+		total += max(share, 0)
+	}
+	if total <= 0 {
+		return make([]int, gpuCount)
+	}
+	out := make([]int, gpuCount)
+	remaining := cacheMiB
+	for i, share := range split {
+		if i == len(split)-1 {
+			out[i] = remaining
+			break
+		}
+		out[i] = cacheMiB * max(share, 0) / total
+		remaining -= out[i]
+	}
+	return out
+}
+
+// ExpertAllocation distributes the CPU-resident expert saving across the
+// selected GPUs using the same split as the model estimate.
+func ExpertAllocation(cpuLayers, expertMiB int, split []int, gpuCount int) []int {
+	out := make([]int, gpuCount)
+	if cpuLayers <= 0 || expertMiB <= 0 || gpuCount <= 0 {
+		return out
+	}
+	if len(split) != gpuCount {
+		split = equalSplit(gpuCount)
+	}
+	total := 0
+	for _, share := range split {
+		total += max(share, 0)
+	}
+	if total <= 0 {
+		return out
+	}
+	saving := cpuLayers * expertMiB
+	for i, share := range split {
+		if i >= len(out) {
+			break
+		}
+		out[i] = saving * max(share, 0) / total
+	}
+	return out
+}
+
+// ApplyCacheCapacityDelta updates persisted per-pool reservations when a
+// model's MoE cache changes. It returns a copy so previews remain immutable.
+func ApplyCacheCapacityDelta(capacities map[string]int, pools []string, oldCache, newCache []int) map[string]int {
+	out := make(map[string]int, len(capacities))
+	for pool, value := range capacities {
+		out[pool] = value
+	}
+	for i, pool := range pools {
+		if pool == "" {
+			continue
+		}
+		oldValue, newValue := 0, 0
+		if i < len(oldCache) {
+			oldValue = oldCache[i]
+		}
+		if i < len(newCache) {
+			newValue = newCache[i]
+		}
+		out[pool] = max(0, out[pool]+newValue-oldValue)
+	}
+	return out
+}
+
+// CachePoolLimitMiB returns the largest cache that can fit after CPU expert
+// offload. It is a conservative pool charge, so a cache never hides a GPU
+// headroom violation.
+func CachePoolLimitMiB(estimate []int, gpus []GPU, split []int, cpuMoe, expertMiB int) int {
+	if len(estimate) == 0 || len(estimate) != len(gpus) {
+		return 0
+	}
+	if len(split) != len(gpus) {
+		split = equalSplit(len(gpus))
+	}
+	total := 0
+	for _, share := range split {
+		total += max(share, 0)
+	}
+	if total <= 0 {
+		return 0
+	}
+	limit := int(^uint(0) >> 1)
+	for i, gpu := range gpus {
+		share := max(split[i], 0)
+		if share == 0 {
+			continue
+		}
+		expertSaving := ExpertAllocation(cpuMoe, expertMiB, split, len(estimate))[i]
+		free := gpu.FreeMiB - gpu.Headroom - max(0, estimate[i]-expertSaving)
+		if free <= 0 {
+			return 0
+		}
+		limit = min(limit, free*total/share)
+	}
+	if limit == int(^uint(0)>>1) {
+		return 0
+	}
+	return max(0, limit)
+}
+
+// System-commit rise caused by the cache alone in the issue 14 runs: the
+// cache-4096 run's rise minus the cache-0 run's rise for the same model.
+// Qwen4-35B-A3B: CUDA 26268-5832, ROCm 9623-5337, Vulkan 9618-5456 MiB.
+// (gpt-oss-20b on CUDA rose 13575 MiB, so the Qwen4 CUDA figure is the worst
+// case.) CUDA pins host staging for the cache; ROCm and Vulkan do not.
+const (
+	moeCacheMeasuredMiB         = 4096
+	moeCacheCUDACommitMiB       = 20436
+	moeCacheROCmVulkanCommitMiB = 4286
+)
+
+// ExpectedMoeCacheCommitMiB uses the Issue 14 measurements: about 5x the cache
+// size on CUDA (pinned host memory) and about 1x on ROCm and Vulkan.
+// These are measured coefficients, not a replacement for a Windows probe.
+func ExpectedMoeCacheCommitMiB(backend string, cacheMiB int) int {
+	if cacheMiB <= 0 {
+		return 0
+	}
+	perMiB := float64(moeCacheROCmVulkanCommitMiB) / moeCacheMeasuredMiB
+	if strings.EqualFold(strings.TrimSpace(backend), "cuda") {
+		perMiB = float64(moeCacheCUDACommitMiB) / moeCacheMeasuredMiB
+	}
+	return int(math.Ceil(float64(cacheMiB) * perMiB))
+}
+
+// PromptSpeedAllowed is the cache-tuning prompt regression guard. The cache
+// can improve generation while hurting prompt processing, as Issue 14 showed.
+func PromptSpeedAllowed(defaultScore, candidate Score) bool {
+	return defaultScore.PromptTokS <= 0 || candidate.PromptTokS >= defaultScore.PromptTokS*0.85
+}
+
+// TaskOutputMatch compares the answer's first sentence, not the whole text.
+// Temperature-zero llama.cpp replies with the cache can drift in wording after
+// the opening sentence, so exact output equality would reject valid results.
+func TaskOutputMatch(reference, candidate string) bool {
+	return outputAnchor(reference) != "" && outputAnchor(reference) == outputAnchor(candidate)
+}
+
+func outputAnchor(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if text == "" {
+		return ""
+	}
+	for i, r := range text {
+		if r == '.' || r == '!' || r == '?' {
+			if r == '.' && numberedListPeriod(text, i) {
+				continue
+			}
+			return strings.ToLower(strings.TrimSpace(text[:i+1]))
+		}
+	}
+	words := strings.Fields(text)
+	if len(words) > 12 {
+		words = words[:12]
+	}
+	return strings.ToLower(strings.Join(words, " "))
+}
+
+func numberedListPeriod(text string, period int) bool {
+	if period+1 >= len(text) || !unicode.IsSpace(rune(text[period+1])) {
+		return false
+	}
+	start := period - 1
+	for start >= 0 && text[start] >= '0' && text[start] <= '9' {
+		start--
+	}
+	return start == -1 || (start >= 0 && unicode.IsSpace(rune(text[start])))
 }
 
 type Runner interface {
@@ -496,6 +743,24 @@ func (e Engine) Run(ctx context.Context, defaultCandidate Candidate, candidates 
 		}
 		defaultRuns = append(defaultRuns, r)
 	}
+	outputBaseline := defaultRuns
+	if defaultCandidate.MoeCacheMiB > 0 {
+		// A model already configured with a cache still needs a cache-free
+		// answer baseline before another cached setting can be accepted.
+		withoutCache := defaultCandidate
+		withoutCache.MoeCacheMiB, withoutCache.MoeCacheSet = 0, true
+		outputBaseline = nil
+		for run := 1; run <= repeats; run++ {
+			if err := ctx.Err(); err != nil {
+				return Outcome{}, err
+			}
+			r, err := e.Runner.Run(ctx, withoutCache, run)
+			if err != nil {
+				return Outcome{}, fmt.Errorf("cache-free output baseline: %w", err)
+			}
+			outputBaseline = append(outputBaseline, r)
+		}
+	}
 	defaultScore, err := ScoreRuns(defaultRuns)
 	if err != nil {
 		return Outcome{}, err
@@ -544,6 +809,10 @@ func (e Engine) Run(ctx context.Context, defaultCandidate Candidate, candidates 
 		}
 		output := ""
 		if len(runs) > 0 {
+			if candidate.MoeCacheMiB > 0 && !TaskOutputMatch(outputBaseline[0].Output, runs[0].Output) {
+				out.Skipped = append(out.Skipped, "cache candidate answer did not match the baseline task")
+				continue
+			}
 			output = runs[0].Output
 		}
 		vram := []int(nil)
@@ -571,7 +840,7 @@ func (e Engine) Run(ctx context.Context, defaultCandidate Candidate, candidates 
 }
 
 func containsCandidate(a, b Candidate) bool {
-	return a.Ubatch == b.Ubatch && a.CPUMoE == b.CPUMoE && a.CacheRAM == b.CacheRAM && a.CacheRAMSet == b.CacheRAMSet && slicesEqual(a.TensorSplit, b.TensorSplit)
+	return a.Ubatch == b.Ubatch && a.CPUMoE == b.CPUMoE && a.CacheRAM == b.CacheRAM && a.CacheRAMSet == b.CacheRAMSet && a.MoeCacheMiB == b.MoeCacheMiB && a.MoeCacheSet == b.MoeCacheSet && slicesEqual(a.TensorSplit, b.TensorSplit)
 }
 
 func validateFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }

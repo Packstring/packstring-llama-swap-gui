@@ -632,7 +632,7 @@ func (m *ModelsService) previewMove(id string, gpuIndex int, requestedBuild stri
 			return fail("the selected build cannot use %s", target.Name)
 		}
 	} else {
-		pick, buildReason = m.selectBuildForGPUs(views, c.Model, []gpu.GPU{target}, benchPresetForSelection(), cpuMoEFromArgs(c.Args))
+		pick, buildReason = m.selectBuildForGPUs(views, c.Model, []gpu.GPU{target}, benchPresetForSelection(), cpuMoEFromArgs(c.Args), c.MoeCacheMiB > 0)
 		if pick == nil && m.lanes.serviceMode() {
 			for _, view := range views {
 				if strings.Contains(view.Error, "device names couldn't be confirmed from the service") {

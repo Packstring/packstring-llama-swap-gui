@@ -44,6 +44,19 @@ func TestSelectBuildUsesMeasuredCUDAForNVIDIAWithCPULayers(t *testing.T) {
 	}
 }
 
+func TestSelectBuildPrefersNativeBackendForMoeCache(t *testing.T) {
+	cuda := testBuild(`C:\builds\cuda\llama-server.exe`, "CUDA", 2)
+	vulkan := testBuild(`C:\builds\vulkan\llama-server.exe`, "Vulkan", 2)
+	records := []bench.Record{
+		{ModelPath: inklingPath, GPU: 2, BuildPath: cuda.Path, Preset: bench.PresetQuick, GenerationTokS: 39.4},
+		{ModelPath: inklingPath, GPU: 2, BuildPath: vulkan.Path, Preset: bench.PresetQuick, GenerationTokS: 41.0},
+	}
+	got, _ := selectBuild([]BackendView{vulkan, cuda}, records, inklingPath, gpu.GPU{Index: 2, Vendor: "nvidia"}, bench.PresetQuick, 99, true, true)
+	if got == nil || got.Framework != "CUDA" {
+		t.Fatalf("selected %+v; want native CUDA for the MoE cache", got)
+	}
+}
+
 func TestSelectBuildWithoutRecordsUsesRules(t *testing.T) {
 	cuda := testBuild("cuda", "CUDA", 2)
 	vulkan := testBuild("vulkan", "Vulkan", 2)

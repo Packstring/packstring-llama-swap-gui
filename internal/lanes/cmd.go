@@ -58,6 +58,8 @@ type Cmd struct {
 
 func (c Cmd) HasCacheRam() bool { return c.present["cacheRam"] }
 
+func (c Cmd) HasMoeCache() bool { return c.present["moeCacheMiB"] }
+
 // Tuning is the subset of llama-server settings that can be changed from the
 // tune dialog. Strings preserve an omitted value, as well as values such as
 // -1 that llama.cpp uses for automatic defaults.

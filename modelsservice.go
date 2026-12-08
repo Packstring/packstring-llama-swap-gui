@@ -1338,7 +1338,7 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 			cpuMoE = cpuMoEFromArgs(lanes.Split(r.ExtraArgs))
 		}
 		var selected *BackendView
-		selected, p.BuildReason = m.selectBuildForGPUs(views, r.Model, selectedGPUs(all, r.GPUs), benchPresetForSelection(), cpuMoE)
+		selected, p.BuildReason = m.selectBuildForGPUs(views, r.Model, selectedGPUs(all, r.GPUs), benchPresetForSelection(), cpuMoE, r.MoeCacheMiB > 0)
 		if selected == nil && m.lanes.serviceMode() {
 			for _, view := range views {
 				if strings.Contains(view.Error, "device names couldn't be confirmed from the service") {
@@ -1491,6 +1491,9 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 			}
 			est.PerGPUMiB[i] = max(est.PerGPUMiB[i]-removed, 0)
 		}
+	}
+	for i, cache := range tune.CacheAllocation(r.MoeCacheMiB, pl.TensorSplit, len(est.PerGPUMiB)) {
+		est.PerGPUMiB[i] += cache
 	}
 	backend := bv.Framework
 	if backend == "" {
