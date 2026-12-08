@@ -206,6 +206,16 @@ placement:
 
 **UI**
 
+The model form also exposes llama.cpp's build-dependent loading controls in
+plain language: model loading mode, lazy tensor reading and the per-device fit
+margin. MoE models can keep all experts in system RAM and set the GPU expert
+cache size. The speculative-decoding control includes the `draft-mtp` type and
+the draft model's K/V cache types. These settings are emitted only when the
+user selects them; Packstring does not choose a load-mode policy. When a model
+is moved between builds, Packstring translates the modern `--load-mode` form
+to the older mmap/direct-I/O switches when necessary, and leaves those older
+switches intact for builds that do not advertise `--load-mode`.
+
 - A device picker showing each GPU's name, total VRAM, VRAM used by other processes (live), and which card drives the display (if detectable).
 - A ratio slider that appears when two or more devices are selected; ratios always add up to 100.
 - **Per-GPU fit bars:** estimate (weights + KV + compute buffer) + headroom against free VRAM, coloured green, amber (< 10 % spare) or red (won't fit). A "Suggest" button picks the split ratio that balances the spare VRAM on both cards.

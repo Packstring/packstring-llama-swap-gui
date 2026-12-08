@@ -15,6 +15,7 @@ import (
 	"github.com/packstring/packstring/internal/devices"
 	"github.com/packstring/packstring/internal/estimator"
 	fitcheck "github.com/packstring/packstring/internal/fit"
+	flagcatalogue "github.com/packstring/packstring/internal/flags"
 	"github.com/packstring/packstring/internal/gpu"
 	"github.com/packstring/packstring/internal/lanes"
 	"github.com/packstring/packstring/internal/library"
@@ -114,7 +115,7 @@ func (m *ModelsService) PreviewSwitchBuild(id, buildPath string) (ConfigPreview,
 	if dev == "" {
 		return ConfigPreview{}, fmt.Errorf("%s has no device for the selected GPU", target.Label)
 	}
-	newCmd, err := lanes.Retarget(s.Cmd, dev, target.Path)
+	newCmd, err := lanes.RetargetForBuild(s.Cmd, dev, target.Path, target.Flags)
 	if err != nil {
 		return ConfigPreview{}, err
 	}
@@ -228,7 +229,7 @@ func (m *ModelsService) PreviewUseBackend(id, buildPath string) (ConfigPreview, 
 			return ConfigPreview{}, fmt.Errorf("%s cannot use every GPU in this lane", target.Label)
 		}
 	}
-	newCmd, err := lanes.RetargetDevices(summary.Cmd, wanted, target.Path)
+	newCmd, err := lanes.RetargetDevicesForBuild(summary.Cmd, wanted, target.Path, target.Flags)
 	if err != nil {
 		return ConfigPreview{}, fmt.Errorf("couldn't rewrite cmd: %w", err)
 	}
@@ -451,7 +452,7 @@ func (m *ModelsService) PreviewSplit(id string, gpuIndexes, split []int, buildPa
 		}
 	}
 
-	newCmd, err := lanes.Retarget(s.Cmd, strings.Join(deviceNames, ","), build.Path)
+	newCmd, err := lanes.RetargetForBuild(s.Cmd, strings.Join(deviceNames, ","), build.Path, build.Flags)
 	if err != nil {
 		return ConfigPreview{}, err
 	}
@@ -669,7 +670,11 @@ func (m *ModelsService) previewMove(id string, gpuIndex int, requestedBuild stri
 		return ConfigPreview{Current: d.Text, Text: d.Text, BaseHash: d.Hash, Notes: []string{"already on " + target.Name}}, nil
 	}
 
-	newCmd, err := lanes.Retarget(s.Cmd, dev, newBin)
+	var targetFlags flagcatalogue.Catalogue
+	if pick != nil && newBin != "" {
+		targetFlags = pick.Flags
+	}
+	newCmd, err := lanes.RetargetForBuild(s.Cmd, dev, newBin, targetFlags)
 	if err != nil {
 		return fail("%v", err)
 	}

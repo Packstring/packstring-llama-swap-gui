@@ -47,6 +47,19 @@ func TestParseGoldenCatalogues(t *testing.T) {
 	}
 }
 
+func TestParseFlagCatalogForB11100Family(t *testing.T) {
+	cat := Parse(helpFile(t, "help-b11100-handmade.txt"))
+	for _, name := range []string{
+		"--load-mode", "-lm", "--lazy-mode", "--fit-target", "-cmoe", "--moe-cache-mib",
+		"--spec-type", "-ctkd", "--cache-type-k-draft", "-ctvd", "--cache-type-v-draft",
+		"--mmap", "--no-mmap", "--direct-io", "--no-direct-io",
+	} {
+		if !cat.Has(name) {
+			t.Errorf("hand-made catalogue does not have %s", name)
+		}
+	}
+}
+
 func TestParseCRLF(t *testing.T) {
 	help := helpFile(t, "help-b12627-vulkan.txt")
 	lf := Parse(help)

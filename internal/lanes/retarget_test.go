@@ -3,6 +3,8 @@ package lanes
 import (
 	"errors"
 	"testing"
+
+	"github.com/packstring/packstring/internal/flags"
 )
 
 func TestRetarget(t *testing.T) {
@@ -68,6 +70,45 @@ func TestRetarget(t *testing.T) {
 		if p := Parse(Expand(got, "id", nil, map[string]string{"vk": "llama-server", "cuda": "llama-server"})); len(p.Devices) != 1 || p.Devices[0] != c.dev {
 			t.Errorf("%s: reparsed devices = %v", c.name, p.Devices)
 		}
+	}
+}
+
+func TestTranslateLoadModeAcrossBuilds(t *testing.T) {
+	modern := flags.Parse("--load-mode MODE\n--mmap, --no-mmap\n--direct-io, --no-direct-io\n--mlock\n")
+	legacy := flags.Parse("--mmap, --no-mmap\n--direct-io, --no-direct-io\n--mlock\n")
+	cases := []struct {
+		name, raw, want string
+		cat             flags.Catalogue
+	}{
+		{"old mmap to modern", "llama-server --mmap --model m.gguf", "llama-server --load-mode mmap --model m.gguf", modern},
+		{"old direct io to modern", "llama-server --direct-io --model m.gguf", "llama-server --load-mode dio --model m.gguf", modern},
+		{"modern none to old", "llama-server --load-mode none --model m.gguf", "llama-server --no-mmap --model m.gguf", legacy},
+		{"modern mlock to old", "llama-server --load-mode mmap+mlock --model m.gguf", "llama-server --mmap --mlock --model m.gguf", legacy},
+		{"old mmap mlock to modern", "llama-server --mmap --mlock --model m.gguf", "llama-server --load-mode mmap+mlock --model m.gguf", modern},
+		{"old mlock alone to modern", "llama-server --mlock --model m.gguf", "llama-server --load-mode mlock --model m.gguf", modern},
+		{"missing value keeps next flag", "llama-server --load-mode --model m.gguf", "llama-server --load-mode --model m.gguf", legacy},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := TranslateLoadMode(tc.raw, tc.cat)
+			if got != tc.want {
+				t.Fatalf("TranslateLoadMode = %q, want %q", got, tc.want)
+			}
+		})
+	}
+	if got := TranslateLoadMode("llama-server --load-mode auto --model m.gguf", legacy); got != "llama-server --mmap --model m.gguf" {
+		t.Fatalf("modern auto translation = %q", got)
+	}
+}
+
+func TestRetargetForBuildTranslatesLoadMode(t *testing.T) {
+	legacy := flags.Parse("--mmap, --no-mmap\n--direct-io, --no-direct-io\n")
+	got, err := RetargetForBuild("llama-server --load-mode dio --device CUDA0", "CUDA1", `C:\new\llama-server.exe`, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != `C:\new\llama-server.exe --direct-io --device CUDA1` {
+		t.Fatalf("RetargetForBuild = %q", got)
 	}
 }
 
