@@ -59,7 +59,7 @@ Stages 1 to 6 are done, except AMD power limits on Windows. Stage 7 (memory and 
 - **Install and uninstall.** An in-app per-user install with optional shortcuts, and an uninstall button that removes the copy and shortcuts and keeps settings, builds and models. Also installable with Scoop; winget is in review.
 
 **Not done yet:**
-- Stage 7, memory and storage: a system-RAM budget across loaded models, Windows memory checks, models with lookup tables or hybrid attention, and SSD-aware loading ([#14](https://github.com/Packstring/packstring-llama-swap-gui/issues/14) to [#22](https://github.com/Packstring/packstring-llama-swap-gui/issues/22)). See [Stage 7](#stage-7-memory-and-storage-under-way).
+- The remaining Stage 7 work is per-model load mode ([#21](https://github.com/Packstring/packstring-llama-swap-gui/issues/21)) and the memory-pressure monitor ([#22](https://github.com/Packstring/packstring-llama-swap-gui/issues/22)). See [Stage 7](#stage-7-memory-and-storage-under-way).
 - Intel GPU hardware acceptance for the implemented SYCL/Vulkan support ([#13](https://github.com/Packstring/packstring-llama-swap-gui/issues/13)); the test is in [`docs/MVP-SPEC.md`](MVP-SPEC.md). Help from anyone with an Intel Arc card is welcome.
 - AMD power limits on Windows, which need an ADLX helper ([#12](https://github.com/Packstring/packstring-llama-swap-gui/issues/12); NVIDIA is done). Help is welcome.
 - Code signing through SignPath Foundation: the [code signing policy](../CODE_SIGNING.md) is published and the application is next; see [Public release](#public-release).
@@ -179,7 +179,7 @@ Big MoE models keep experts in system RAM, newer models ship tables meant to sta
 | [#17](https://github.com/Packstring/packstring-llama-swap-gui/issues/17) | Windows memory probes: commit check before launch, per-process measurement, sysmem-fallback detection and measured margins | M | P1 | Done 2026-12-08 |
 | [#18](https://github.com/Packstring/packstring-llama-swap-gui/issues/18) | Lookup-table tensors and per-layer KV across model families (Qwen4, Gemma per-layer embeddings, Engram, SSM/linear attention, sliding window) | M–L | P1 | Done 2026-12-08 |
 | [#19](https://github.com/Packstring/packstring-llama-swap-gui/issues/19) | Flag catalog: `--load-mode`, `--lazy-mode`, `--fit-target`, `-cmoe`, `--moe-cache-mib`, MTP | S–M | P2 | Done 2026-12-08 |
-| [#20](https://github.com/Packstring/packstring-llama-swap-gui/issues/20) | Tune `--moe-cache-mib` in the MoE spill regime; prefer single-vendor backends for it | M | P2 | Open |
+| [#20](https://github.com/Packstring/packstring-llama-swap-gui/issues/20) | Tune `--moe-cache-mib` in the MoE spill regime; prefer single-vendor backends for it | M | P2 | Done 2026-12-08 |
 | [#21](https://github.com/Packstring/packstring-llama-swap-gui/issues/21) | Load mode per model (`dio` or `mmap`), one load at a time | S–M | P2 | Open |
 | [#22](https://github.com/Packstring/packstring-llama-swap-gui/issues/22) | Storage awareness: drive type, disk writes, Defender and Dev Drive advice, thrash warning | M | P2 | Mostly done 2026-12-08; live thrash sampler still open |
 | [#23](https://github.com/Packstring/packstring-llama-swap-gui/issues/23) | Record the Strata decision | S | P2 | Done 2026-12-08 |

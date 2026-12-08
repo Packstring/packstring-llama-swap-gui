@@ -59,6 +59,8 @@ type Cmd struct {
 
 func (c Cmd) HasCacheRam() bool { return c.present["cacheRam"] }
 
+func (c Cmd) HasMoeCache() bool { return c.present["moeCacheMiB"] }
+
 // EnsureCacheRam makes the prompt-cache budget visible in a generated command
 // while leaving a hand-written value untouched.
 func EnsureCacheRam(raw string, mib int) string {

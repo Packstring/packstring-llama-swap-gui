@@ -26,6 +26,7 @@ import (
 	"github.com/packstring/packstring/internal/estimator"
 	fitcheck "github.com/packstring/packstring/internal/fit"
 	"github.com/packstring/packstring/internal/gpu"
+	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/lanes"
 	"github.com/packstring/packstring/internal/library"
 	"github.com/packstring/packstring/internal/procs"
@@ -364,7 +365,7 @@ func (m *ModelsService) buildAndRunTune(ctx context.Context, id string) (QuickTu
 	for i := range correctedEstimate {
 		correctedEstimate[i] = calibration.ApplyMiB(correctedEstimate[i], correction)
 	}
-	regime := tune.Classify(tune.RegimeInput{EstimateMiB: correctedEstimate, GPUs: targetGPUs(targets), FullOnGPU: est.FullOnGPU, ExpertCount: est.ExpertCount, ExpertLayerMiB: expertMiB})
+	regime := tune.Classify(tune.RegimeInput{EstimateMiB: correctedEstimate, GPUs: targetGPUs(targets), FullOnGPU: est.FullOnGPU, ExpertCount: est.ExpertCount, ExpertLayers: expertLayers, ExpertLayerMiB: expertMiB})
 	if regime.Regime == tune.DoesNotFit {
 		return QuickTuneResult{ModelID: id, Regime: regime.Regime, RegimeReason: regime.Reason, Warnings: warnings}, nil
 	}
@@ -406,13 +407,23 @@ func (m *ModelsService) buildAndRunTune(ctx context.Context, id string) (QuickTu
 	if len(cat) > 0 && !supports["--fit"] && !supports["-fit"] {
 		warnings = append(warnings, "--fit off is not supported by this build; the temporary server may use its default fit mode")
 	}
-	grid := tune.Grid(tune.GridInput{Seed: seed, Regime: regime.Regime, GPUCount: len(targets), Supports: supports})
+	gridInput := tune.GridInput{Seed: seed, Regime: regime.Regime, GPUCount: len(targets), Supports: supports}
+	if regime.Regime == tune.MoESpill {
+		// The fill candidate uses the largest tested CPU-expert placement. A
+		// smaller placement remains subject to the normal fit check.
+		for _, cpu := range []int{seed.CPUMoE, max(1, seed.CPUMoE), expertLayers} {
+			gridInput.CacheMaxMiB = max(gridInput.CacheMaxMiB, tune.CachePoolLimitMiB(correctedEstimate, targetGPUs(targets), split, cpu, expertMiB))
+		}
+		gridInput.ExpertBytesMiB = expertLayers * expertMiB
+		gridInput.ExpertLayers = expertLayers
+	}
+	grid := tune.Grid(gridInput)
 	defaultCandidate := tuneCandidate(c)
 	defaultCandidate.TensorSplit = split
 	if defaultCandidate.Ubatch <= 0 {
 		defaultCandidate.Ubatch = 512
 	}
-	runner := &llamaTuneRunner{models: m, binary: c.Binary, baseCmd: c, env: library.ExpandEnv(summary.Env), ctxSize: ctxSize, targets: targets, supports: supports}
+	runner := &llamaTuneRunner{models: m, binary: c.Binary, backend: framework, baseCmd: c, env: library.ExpandEnv(summary.Env), ctxSize: ctxSize, targets: targets, supports: supports, hostProbe: hostmem.Windows{}}
 	defer runner.Close()
 	engine := tune.Engine{Runner: runner, Repeats: 3, Progress: func(p tune.Progress) {
 		m.emitTune(QuickTuneProgress{ModelID: id, State: "running", Config: p.Config, Configs: p.Configs, Run: p.Run, Repeats: p.Repeats, Message: p.Message})
@@ -513,8 +524,12 @@ func (m *ModelsService) tuneCandidateFits(candidate tune.Candidate, c lanes.Cmd,
 		return false, nil
 	}
 	need := append([]int(nil), est.PerGPUMiB...)
+	expertSaving := tune.ExpertAllocation(candidate.CPUMoE, expertMiB, split, len(need))
 	for i := range need {
-		need[i] = max(0, need[i]-candidate.CPUMoE*expertMiB)
+		need[i] = max(0, need[i]-expertSaving[i])
+	}
+	for i, cache := range tune.CacheAllocation(candidate.MoeCacheMiB, split, len(need)) {
+		need[i] += cache
 	}
 	fitTargets := make([]fitcheck.Target, len(targets))
 	for i, t := range targets {
@@ -562,7 +577,7 @@ func mainGPU(c lanes.Cmd) int {
 }
 
 func tuneCandidate(c lanes.Cmd) tune.Candidate {
-	return tune.Candidate{TensorSplit: parseTuneSplit(c.TensorSplit), Context: c.Ctx, Batch: c.Batch, Ubatch: c.UBatch, CPUMoE: c.CPUMoE, Threads: c.Threads, CacheRAM: c.CacheRam, CacheRAMSet: c.HasCacheRam(), KV: c.KV, KVV: c.KVV, FlashAttn: c.FlashAttn, MainGPU: mainGPU(c), OverrideTensor: append([]string(nil), c.OverrideTensor...), DraftType: firstTuneArgValue(c.Args, "--spec-type", "--draft-type"), DraftMax: firstTuneArgInt(c.Args, "--spec-draft-n-max", "--draft-max")}
+	return tune.Candidate{TensorSplit: parseTuneSplit(c.TensorSplit), Context: c.Ctx, Batch: c.Batch, Ubatch: c.UBatch, CPUMoE: c.CPUMoE, Threads: c.Threads, CacheRAM: c.CacheRam, CacheRAMSet: c.HasCacheRam(), MoeCacheMiB: c.MoeCacheMiB, MoeCacheSet: c.HasMoeCache(), KV: c.KV, KVV: c.KVV, FlashAttn: c.FlashAttn, MainGPU: mainGPU(c), OverrideTensor: append([]string(nil), c.OverrideTensor...), DraftType: firstTuneArgValue(c.Args, "--spec-type", "--draft-type"), DraftMax: firstTuneArgInt(c.Args, "--spec-draft-n-max", "--draft-max")}
 }
 
 func firstTuneArgValue(args []string, flags ...string) string {
@@ -670,6 +685,10 @@ func (m *ModelsService) QuickTunePreview(id string) (ConfigPreview, error) {
 	if err != nil {
 		return ConfigPreview{}, err
 	}
+	text, err = m.updateMoeCacheCapacities(text, id, c, s.Env, r.Candidate)
+	if err != nil {
+		return ConfigPreview{}, err
+	}
 	return ConfigPreview{Current: d.Text, Text: normalizeConfigText(text), BaseHash: d.Hash, ID: id, Notes: []string{"applies Quick tune flags to " + filepath.Base(c.Model)}, Warnings: append([]string(nil), r.Warnings...)}, nil
 }
 
@@ -717,11 +736,16 @@ func (m *ModelsService) QuickTuneRollbackPreview(id string, historyIndex int) (C
 	if historyIndex < 0 || historyIndex >= len(versions) {
 		return ConfigPreview{}, errors.New("unknown tune history version")
 	}
-	d, _, c, err := m.tunedModel(id)
+	d, s, c, err := m.tunedModel(id)
 	if err != nil {
 		return ConfigPreview{}, err
 	}
 	text, err := configstore.SetValue(d.Text, []string{"models", id, "cmd"}, versions[historyIndex].PreviousCmd)
+	if err != nil {
+		return ConfigPreview{}, err
+	}
+	previous := lanes.Parse(versions[historyIndex].PreviousCmd)
+	text, err = m.updateMoeCacheCapacities(text, id, c, s.Env, tuneCandidate(previous))
 	if err != nil {
 		return ConfigPreview{}, err
 	}
@@ -748,6 +772,10 @@ func rewriteQuickCmd(raw string, c lanes.Cmd, candidate tune.Candidate) (string,
 		candidate.CacheRAM = current.CacheRAM
 		candidate.CacheRAMSet = current.CacheRAMSet
 	}
+	if !candidate.MoeCacheSet && candidate.MoeCacheMiB <= 0 {
+		candidate.MoeCacheMiB = current.MoeCacheMiB
+		candidate.MoeCacheSet = current.MoeCacheSet
+	}
 	if candidate.KV == "" {
 		candidate.KV = current.KV
 	}
@@ -771,7 +799,7 @@ func rewriteQuickCmd(raw string, c lanes.Cmd, candidate tune.Candidate) (string,
 // tunedFlags are the flags Quick tune owns. They are removed from the base
 // command before the candidate's values are added, so a flag is never given
 // twice (a repeated -ot would add to the first instead of replacing it).
-var tunedFlags = map[string]bool{"-c": true, "--ctx-size": true, "-ts": true, "--tensor-split": true, "-mg": true, "--main-gpu": true, "-ot": true, "--override-tensor": true, "-b": true, "--batch-size": true, "-ub": true, "--ubatch-size": true, "-ncmoe": true, "--n-cpu-moe": true, "-t": true, "--threads": true, "--cache-ram": true, "-ctk": true, "--cache-type-k": true, "-ctv": true, "--cache-type-v": true, "-fa": true, "--flash-attn": true, "--spec-type": true, "--draft-type": true, "--spec-draft-n-max": true, "--draft-max": true}
+var tunedFlags = map[string]bool{"-c": true, "--ctx-size": true, "-ts": true, "--tensor-split": true, "-mg": true, "--main-gpu": true, "-ot": true, "--override-tensor": true, "-b": true, "--batch-size": true, "-ub": true, "--ubatch-size": true, "-ncmoe": true, "--n-cpu-moe": true, "-t": true, "--threads": true, "--cache-ram": true, "--moe-cache-mib": true, "-ctk": true, "--cache-type-k": true, "-ctv": true, "--cache-type-v": true, "-fa": true, "--flash-attn": true, "--spec-type": true, "--draft-type": true, "--spec-draft-n-max": true, "--draft-max": true}
 
 var tuneCompletionClient = &http.Client{Timeout: 2 * time.Minute}
 
@@ -804,20 +832,23 @@ func quoteTuneArgs(args []string) string {
 }
 
 type llamaTuneRunner struct {
-	models   *ModelsService
-	binary   string
-	baseCmd  lanes.Cmd
-	env      []string
-	ctxSize  int
-	targets  []tuneTarget
-	supports map[string]bool
+	models    *ModelsService
+	binary    string
+	backend   string
+	baseCmd   lanes.Cmd
+	env       []string
+	ctxSize   int
+	targets   []tuneTarget
+	supports  map[string]bool
+	hostProbe hostmem.Probe
 
 	// One temporary server serves every repeat of a candidate, so each
 	// config loads the model once rather than once per run.
-	cmd  *exec.Cmd
-	key  string
-	base string
-	fit  string
+	cmd      *exec.Cmd
+	key      string
+	base     string
+	fit      string
+	cacheMiB int
 }
 
 // tunePrompt is long enough (roughly 400 tokens) to give a usable prompt
@@ -835,7 +866,7 @@ func (r *llamaTuneRunner) Close() {
 		}
 	}
 	_ = r.cmd.Wait()
-	r.cmd, r.key, r.base, r.fit = nil, "", "", ""
+	r.cmd, r.key, r.base, r.fit, r.cacheMiB = nil, "", "", "", 0
 }
 
 func (r *llamaTuneRunner) start(ctx context.Context, candidate tune.Candidate) error {
@@ -853,6 +884,9 @@ func (r *llamaTuneRunner) startMode(ctx context.Context, candidate tune.Candidat
 	if r.cmd != nil && r.key == key && r.fit == fit {
 		return nil
 	}
+	if err := r.checkMoeCacheCommit(candidate.MoeCacheMiB - r.cacheMiB); err != nil {
+		return err
+	}
 	r.Close()
 	port, err := freeTunePort()
 	if err != nil {
@@ -869,10 +903,29 @@ func (r *llamaTuneRunner) startMode(ctx context.Context, candidate tune.Candidat
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	r.cmd, r.key, r.base, r.fit = cmd, key, fmt.Sprintf("http://127.0.0.1:%d", port), fit
+	r.cmd, r.key, r.base, r.fit, r.cacheMiB = cmd, key, fmt.Sprintf("http://127.0.0.1:%d", port), fit, candidate.MoeCacheMiB
 	if err := waitTuneHealth(ctx, r.base); err != nil {
 		r.Close()
 		return err
+	}
+	return nil
+}
+
+func (r *llamaTuneRunner) checkMoeCacheCommit(deltaMiB int) error {
+	if deltaMiB <= 0 || r.hostProbe == nil {
+		return nil
+	}
+	predictedMiB := tune.ExpectedMoeCacheCommitMiB(r.backend, deltaMiB)
+	if predictedMiB <= 0 {
+		return nil
+	}
+	stats, err := r.hostProbe.Commit()
+	if err != nil {
+		return nil
+	}
+	result := hostmem.Check(stats, uint64(predictedMiB)<<20, 0, 0)
+	if result.State == hostmem.CommitBlock {
+		return fmt.Errorf("MoE cache %d MiB skipped: expected commit rise %d MiB exceeds current Windows commit headroom (%d MiB available)", deltaMiB, predictedMiB, result.AvailableBytes>>20)
 	}
 	return nil
 }

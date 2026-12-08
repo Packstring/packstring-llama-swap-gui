@@ -8,14 +8,17 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/packstring/packstring/internal/calibration"
 	"github.com/packstring/packstring/internal/configstore"
 	"github.com/packstring/packstring/internal/estimator"
+	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/lanes"
 	"github.com/packstring/packstring/internal/library"
 	"github.com/packstring/packstring/internal/tune"
@@ -251,6 +254,14 @@ type deepOption struct {
 	knob      tune.Knob
 	label     string
 	candidate tune.Candidate
+	fillCache bool
+}
+
+type deepMoeOptions struct {
+	ExpertBytesMiB int
+	ExpertLayers   int
+	CacheMaxMiB    int
+	Spill          bool
 }
 
 type deepScoredCandidate struct {
@@ -316,7 +327,12 @@ func (m *ModelsService) buildAndRunDeepTune(ctx context.Context, id, selectedNam
 	if est.ExpertCount > 0 {
 		expertLayers, expertMiB, _ = estimator.ExpertLayers(c.Model)
 	}
-	_ = expertLayers
+	correctedEstimate := append([]int(nil), est.PerGPUMiB...)
+	correction := m.lanes.correction(library.FrameworkOf(c.Binary))
+	for i := range correctedEstimate {
+		correctedEstimate[i] = calibration.ApplyMiB(correctedEstimate[i], correction)
+	}
+	regime := tune.Classify(tune.RegimeInput{EstimateMiB: correctedEstimate, GPUs: targetGPUs(targets), FullOnGPU: est.FullOnGPU, ExpertCount: est.ExpertCount, ExpertLayers: expertLayers, ExpertLayerMiB: expertMiB})
 	profiles := tune.BuildProfiles(m.deepHistory(), id)
 	progress := func(stage string, completed, total, runs int, message string) {
 		elapsed := int(time.Since(started).Seconds())
@@ -365,7 +381,7 @@ func (m *ModelsService) buildAndRunDeepTune(ctx context.Context, id, selectedNam
 	if defaultCandidate.FlashAttn == "" {
 		defaultCandidate.FlashAttn = "auto"
 	}
-	runner := &llamaTuneRunner{models: m, binary: c.Binary, baseCmd: c, env: library.ExpandEnv(summary.Env), ctxSize: ctxSize, targets: targets, supports: supports}
+	runner := &llamaTuneRunner{models: m, binary: c.Binary, backend: library.FrameworkOf(c.Binary), baseCmd: c, env: library.ExpandEnv(summary.Env), ctxSize: ctxSize, targets: targets, supports: supports, hostProbe: hostmem.Windows{}}
 	defer runner.Close()
 	fit := func(candidate tune.Candidate) bool {
 		probeCtx := candidate.Context
@@ -394,6 +410,18 @@ func (m *ModelsService) buildAndRunDeepTune(ctx context.Context, id, selectedNam
 		}
 		return DeepTuneResult{}, fmt.Errorf("baseline: %w", err)
 	}
+	cacheOutputBaseline := baseline
+	if defaultCandidate.MoeCacheMiB > 0 {
+		withoutCache := defaultCandidate
+		withoutCache.MoeCacheMiB, withoutCache.MoeCacheSet = 0, true
+		cacheOutputBaseline, err = deepMeasure(ctx, runner, withoutCache, selected, c.ChatTemplate != "" || c.ChatTemplateFile != "")
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return DeepTuneResult{}, ctxErr
+			}
+			return DeepTuneResult{}, fmt.Errorf("cache-free output baseline: %w", err)
+		}
+	}
 	ranked := []deepScoredCandidate{{candidate: defaultCandidate, score: baseline.Score}}
 	cacheRamDefault := 0
 	for _, name := range []string{"--cache-ram"} {
@@ -402,7 +430,30 @@ func (m *ModelsService) buildAndRunDeepTune(ctx context.Context, id, selectedNam
 			break
 		}
 	}
-	options := deepOptions(defaultCandidate, c, est, supports, len(targets), cacheRamDefault)
+	cacheMax := 0
+	currentSplit := parseTuneSplit(c.TensorSplit)
+	cacheLimit := func(candidate tune.Candidate, cpu int) int {
+		split := candidate.TensorSplit
+		if len(split) == 0 {
+			split = currentSplit
+		}
+		estimate := correctedEstimate
+		if !slices.Equal(split, currentSplit) {
+			resplit, splitErr := estimator.Estimate(estimator.Request{Model: c.Model, MMProj: c.MMProj, Ctx: ctxSize, KVTypeK: c.KV, KVTypeV: c.KVV, FlashAttn: strings.ToLower(c.FlashAttn) != "off", Split: split})
+			if splitErr != nil {
+				return 0
+			}
+			estimate = append([]int(nil), resplit.PerGPUMiB...)
+			for i := range estimate {
+				estimate[i] = calibration.ApplyMiB(estimate[i], correction)
+			}
+		}
+		return tune.CachePoolLimitMiB(estimate, targetGPUs(targets), split, cpu, expertMiB)
+	}
+	if regime.Regime == tune.MoESpill {
+		cacheMax = cacheLimit(defaultCandidate, defaultCandidate.CPUMoE)
+	}
+	options := deepOptions(defaultCandidate, c, est, supports, len(targets), cacheRamDefault, deepMoeOptions{ExpertBytesMiB: expertLayers * expertMiB, ExpertLayers: expertLayers, CacheMaxMiB: cacheMax, Spill: regime.Regime == tune.MoESpill})
 	runsTotal := 1 + len(baseline.Runs)
 	if len(options) > 1 {
 		rng.Shuffle(len(options), func(i, j int) { options[i], options[j] = options[j], options[i] })
@@ -421,7 +472,7 @@ func (m *ModelsService) buildAndRunDeepTune(ctx context.Context, id, selectedNam
 			if runErr != nil && ctx.Err() != nil {
 				return DeepTuneResult{}, ctx.Err()
 			}
-			if runErr == nil {
+			if runErr == nil && cacheCandidateMatches(cacheOutputBaseline.Runs, option.candidate, runs) {
 				runsTotal += len(runs)
 				values[option.label] = runs
 			}
@@ -449,8 +500,16 @@ func (m *ModelsService) buildAndRunDeepTune(ctx context.Context, id, selectedNam
 		}
 		candidates := make([]deepOption, 0)
 		for _, option := range options {
-			if option.knob == knob && fit(option.candidate) {
-				option.candidate = mergeDeepCandidate(best, option.candidate, knob)
+			if option.knob != knob {
+				continue
+			}
+			candidate := mergeDeepCandidate(best, option.candidate, knob)
+			if option.fillCache {
+				candidate.MoeCacheMiB = cacheLimit(best, best.CPUMoE)
+				candidate.MoeCacheSet = true
+			}
+			if fit(candidate) {
+				option.candidate = candidate
 				candidates = append(candidates, option)
 			}
 		}
@@ -461,6 +520,9 @@ func (m *ModelsService) buildAndRunDeepTune(ctx context.Context, id, selectedNam
 				if ctx.Err() != nil {
 					return DeepTuneResult{}, ctx.Err()
 				}
+				continue
+			}
+			if !cacheCandidateMatches(cacheOutputBaseline.Runs, option.candidate, score.Runs) || !tune.PromptSpeedAllowed(baseline.Score, score.Score) {
 				continue
 			}
 			runsTotal += score.Score.Runs
@@ -494,6 +556,9 @@ func (m *ModelsService) buildAndRunDeepTune(ctx context.Context, id, selectedNam
 				return DeepTuneResult{}, ctx.Err()
 			}
 			if measureErr == nil {
+				if !cacheCandidateMatches(cacheOutputBaseline.Runs, candidate, score.Runs) || !tune.PromptSpeedAllowed(baseline.Score, score.Score) {
+					continue
+				}
 				runsTotal += score.Score.Runs
 				if tune.ProfileTokS(score.Score, selected) > tune.ProfileTokS(bestScore, selected) {
 					best, bestScore = candidate, score.Score
@@ -677,6 +742,13 @@ type deepMeasured struct {
 	Runs  []tune.Run
 }
 
+func cacheCandidateMatches(reference []tune.Run, candidate tune.Candidate, runs []tune.Run) bool {
+	if candidate.MoeCacheMiB <= 0 || len(reference) == 0 || len(runs) == 0 {
+		return true
+	}
+	return tune.TaskOutputMatch(reference[0].Output, runs[0].Output)
+}
+
 func deepMeasure(ctx context.Context, runner *llamaTuneRunner, candidate tune.Candidate, profile tune.WorkloadProfile, toolGate bool) (deepMeasured, error) {
 	runs, err := deepMeasureRuns(ctx, runner, candidate, profile, toolGate)
 	if err != nil {
@@ -732,7 +804,7 @@ func uniqueKnobs(options []deepOption) []tune.Knob {
 	return out
 }
 
-func deepOptions(current tune.Candidate, c lanes.Cmd, est estimator.Result, supports map[string]bool, gpuCount int, cacheRamDefault ...int) []deepOption {
+func deepOptions(current tune.Candidate, c lanes.Cmd, est estimator.Result, supports map[string]bool, gpuCount int, cacheRamDefault int, moe ...deepMoeOptions) []deepOption {
 	var out []deepOption
 	add := func(knob tune.Knob, label string, candidate tune.Candidate) {
 		if !sameDeepCandidate(candidate, current) {
@@ -767,11 +839,41 @@ func deepOptions(current tune.Candidate, c lanes.Cmd, est estimator.Result, supp
 			add(tune.KnobMainGPU, strconv.Itoa(n), candidate)
 		}
 	}
+	moeOptions := deepMoeOptions{}
+	if len(moe) > 0 {
+		moeOptions = moe[0]
+	}
 	if est.ExpertCount > 0 && has("-ncmoe", "--n-cpu-moe") {
-		for _, n := range []int{0, deepMaxInt(1, current.CPUMoE), deepMaxInt(2, current.CPUMoE*2)} {
+		values := []int{0, deepMaxInt(1, current.CPUMoE), deepMaxInt(2, current.CPUMoE*2), moeOptions.ExpertLayers}
+		for _, n := range values {
+			if n < 0 {
+				continue
+			}
 			candidate := current
 			candidate.CPUMoE = n
 			add(tune.KnobCPUMoE, strconv.Itoa(n), candidate)
+		}
+	}
+	if est.ExpertCount > 0 && moeOptions.Spill && has("--moe-cache-mib") {
+		seen := map[int]bool{}
+		values := []int{0, moeOptions.CacheMaxMiB, current.MoeCacheMiB}
+		if moeOptions.ExpertBytesMiB > 0 {
+			values = append(values, deepMaxInt(1, moeOptions.ExpertBytesMiB/10))
+		}
+		for _, value := range values {
+			if value < 0 || seen[value] {
+				continue
+			}
+			seen[value] = true
+			candidate := current
+			candidate.MoeCacheMiB, candidate.MoeCacheSet = value, true
+			option := deepOption{knob: tune.KnobMoeCache, label: strconv.Itoa(value), candidate: candidate}
+			if value == moeOptions.CacheMaxMiB && value > 0 {
+				option.fillCache = true
+			}
+			if !sameDeepCandidate(candidate, current) {
+				out = append(out, option)
+			}
 		}
 	}
 	for _, item := range []struct {
@@ -803,8 +905,8 @@ func deepOptions(current tune.Candidate, c lanes.Cmd, est estimator.Result, supp
 	}
 	if has("--cache-ram") {
 		defaultValue := current.CacheRAM
-		if !current.CacheRAMSet && len(cacheRamDefault) > 0 {
-			defaultValue = cacheRamDefault[0]
+		if !current.CacheRAMSet && cacheRamDefault > 0 {
+			defaultValue = cacheRamDefault
 		}
 		if !current.CacheRAMSet && defaultValue <= 0 {
 			defaultValue = 1024
@@ -870,6 +972,8 @@ func withDeepCandidate(base, value tune.Candidate, knob tune.Knob) tune.Candidat
 		base.MainGPU = value.MainGPU
 	case tune.KnobCPUMoE:
 		base.CPUMoE = value.CPUMoE
+	case tune.KnobMoeCache:
+		base.MoeCacheMiB, base.MoeCacheSet = value.MoeCacheMiB, value.MoeCacheSet
 	case tune.KnobBatch:
 		base.Batch = value.Batch
 	case tune.KnobUBatch:
@@ -899,6 +1003,8 @@ func deepKnobInt(c tune.Candidate, knob tune.Knob) int {
 		return c.Threads
 	case tune.KnobCacheRAM:
 		return c.CacheRAM
+	case tune.KnobMoeCache:
+		return c.MoeCacheMiB
 	case tune.KnobDraftMax:
 		return c.DraftMax
 	}
@@ -915,6 +1021,8 @@ func withDeepKnob(base tune.Candidate, knob tune.Knob, value int) tune.Candidate
 		base.Threads = value
 	case tune.KnobCacheRAM:
 		base.CacheRAM, base.CacheRAMSet = value, true
+	case tune.KnobMoeCache:
+		base.MoeCacheMiB, base.MoeCacheSet = value, true
 	case tune.KnobDraftMax:
 		base.DraftMax = value
 	}
@@ -992,6 +1100,10 @@ func (m *ModelsService) DeepTunePreview(id string) (ConfigPreview, error) {
 		return ConfigPreview{}, err
 	}
 	text, err := configstore.SetValue(d.Text, []string{"models", id, "cmd"}, rewritten)
+	if err != nil {
+		return ConfigPreview{}, err
+	}
+	text, err = m.updateMoeCacheCapacities(text, id, c, s.Env, r.Candidate)
 	if err != nil {
 		return ConfigPreview{}, err
 	}

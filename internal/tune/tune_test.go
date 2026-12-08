@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ func TestClassifyTable(t *testing.T) {
 	}{
 		{"dense", RegimeInput{EstimateMiB: []int{7000}, GPUs: []GPU{testGPU("x", 10000, 1000)}, FullOnGPU: true}, DenseFits},
 		{"moe", RegimeInput{EstimateMiB: []int{11000}, GPUs: []GPU{testGPU("x", 10000, 1000)}, ExpertCount: 8, ExpertLayerMiB: 600}, MoESpill},
+		{"deep moe spill", RegimeInput{EstimateMiB: []int{50000}, GPUs: []GPU{testGPU("x", 10000, 1000)}, ExpertCount: 8, ExpertLayers: 99, ExpertLayerMiB: 600}, MoESpill},
 		{"does not fit", RegimeInput{EstimateMiB: []int{14000}, GPUs: []GPU{testGPU("x", 10000, 1000)}, FullOnGPU: false}, DoesNotFit},
 	}
 	for _, tc := range cases {
@@ -44,6 +46,38 @@ func TestGridIsSmallAndStable(t *testing.T) {
 	}
 }
 
+func TestMoESpillGridIncludesCacheSizes(t *testing.T) {
+	got := Grid(GridInput{Seed: Candidate{Ubatch: 512}, Regime: MoESpill, GPUCount: 1, Supports: map[string]bool{"--moe-cache-mib": true}, ExpertBytesMiB: 1000, CacheMaxMiB: 4096})
+	seen := map[int]bool{}
+	for _, candidate := range got {
+		seen[candidate.MoeCacheMiB] = candidate.MoeCacheSet
+	}
+	for _, value := range []int{0, 100, 4096} {
+		if !seen[value] {
+			t.Fatalf("cache candidate %d missing: %+v", value, got)
+		}
+	}
+}
+
+func TestCachePoolChargeFollowsSplit(t *testing.T) {
+	gpus := []GPU{testGPU("a", 10000, 1000), testGPU("b", 8000, 500)}
+	if got := CacheAllocation(1000, []int{60, 40}, 2); got[0] != 600 || got[1] != 400 {
+		t.Fatalf("cache allocation=%v", got)
+	}
+	if got := ExpertAllocation(10, 100, []int{60, 40}, 2); got[0] != 600 || got[1] != 400 {
+		t.Fatalf("expert allocation=%v", got)
+	}
+	if got := CachePoolLimitMiB([]int{7000, 5000}, gpus, []int{60, 40}, 0, 0); got != 3333 {
+		t.Fatalf("cache pool limit=%d", got)
+	}
+	if got := CachePoolLimitMiB([]int{7000, 5000}, gpus, []int{60, 40}, 10, 100); got != 4333 {
+		t.Fatalf("split-aware cache pool limit=%d", got)
+	}
+	if got := ApplyCacheCapacityDelta(map[string]int{"a": 1000, "b": 1000}, []string{"a", "b"}, []int{100, 100}, []int{600, 400}); got["a"] != 1500 || got["b"] != 1300 {
+		t.Fatalf("capacity delta=%v", got)
+	}
+}
+
 func TestScoresAndKeepRule(t *testing.T) {
 	defaultScore, _ := ScoreRuns([]Run{{PromptTokS: 10, GenerationTokS: 20}, {PromptTokS: 12, GenerationTokS: 22}, {PromptTokS: 11, GenerationTokS: 21}})
 	win, _ := ScoreRuns([]Run{{PromptTokS: 10, GenerationTokS: 24}, {PromptTokS: 11, GenerationTokS: 25}, {PromptTokS: 10, GenerationTokS: 24}})
@@ -56,6 +90,14 @@ func TestScoresAndKeepRule(t *testing.T) {
 	lose, _ := ScoreRuns([]Run{{PromptTokS: 10, GenerationTokS: 22}, {PromptTokS: 10, GenerationTokS: 22}, {PromptTokS: 10, GenerationTokS: 22}})
 	if ok, _ := Keep(defaultScore, lose); ok {
 		t.Fatal("kept a result inside the noise band")
+	}
+}
+
+func TestKeepRejectsLargePromptRegression(t *testing.T) {
+	base := Score{PromptTokS: 1000, GenerationTokS: 20}
+	candidate := Score{PromptTokS: 849, GenerationTokS: 40}
+	if ok, _ := Keep(base, candidate); ok {
+		t.Fatal("accepted a candidate with a prompt slowdown over 15%")
 	}
 }
 
@@ -77,6 +119,27 @@ func TestQualityCheck(t *testing.T) {
 	}
 	if ok, _ := QualityCheck("red, green, blue"); !ok {
 		t.Fatal("normal reply failed")
+	}
+}
+
+func TestTaskOutputMatchAllowsLaterWordingDrift(t *testing.T) {
+	if !TaskOutputMatch("The answer is blue. More detail follows.", "The answer is blue. The wording changed later.") {
+		t.Fatal("rejected the same first sentence")
+	}
+	if TaskOutputMatch("The answer is blue.", "The answer is red.") {
+		t.Fatal("accepted a different task answer")
+	}
+	if TaskOutputMatch("1. Red\n2. Blue", "1. Green\n2. Blue") {
+		t.Fatal("accepted a different numbered answer")
+	}
+}
+
+func TestExpectedMoeCacheCommitUsesMeasuredBackendRates(t *testing.T) {
+	if got := ExpectedMoeCacheCommitMiB("CUDA", 4096); got != 20436 {
+		t.Fatalf("CUDA commit rise=%d MiB", got)
+	}
+	if got := ExpectedMoeCacheCommitMiB("ROCm", 4096); got != 4286 {
+		t.Fatalf("ROCm commit rise=%d MiB", got)
 	}
 }
 
@@ -189,6 +252,23 @@ func TestEngineKeepsARealWin(t *testing.T) {
 	}
 }
 
+type cachedOutputRunner struct{}
+
+func (cachedOutputRunner) Run(_ context.Context, c Candidate, _ int) (Run, error) {
+	output := "1. Wrong answer"
+	if c.MoeCacheMiB > 0 {
+		output = "1. Cached answer"
+	}
+	return Run{PromptTokS: 100, GenerationTokS: 30, Output: output}, nil
+}
+
+func TestEngineChecksAnAlreadyCachedDefaultAgainstCacheFreeOutput(t *testing.T) {
+	out, err := (Engine{Runner: cachedOutputRunner{}, Repeats: 3}).Run(context.Background(), Candidate{MoeCacheMiB: 4096, MoeCacheSet: true}, []Candidate{{MoeCacheMiB: 4096, MoeCacheSet: true}})
+	if err != nil || len(out.Candidates) != 0 || len(out.Skipped) != 1 {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+}
+
 func TestNilHistoryIsSafe(t *testing.T) {
 	var h *History
 	if h.List("m") != nil {
@@ -219,5 +299,24 @@ func TestHistoryRollbackRejectsBadIndexAndListIsACopy(t *testing.T) {
 	versions[0].PreviousCmd = "mutated"
 	if got := h.List("model")[0].PreviousCmd; got != "old" {
 		t.Fatalf("List exposed mutable history: %q", got)
+	}
+}
+
+func TestNumberedListPeriodHandlesUTF8(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"1. First", true},
+		{"Step 2. Next", true},
+		{"à1. x", false},       // the byte before "1" is part of "à", not a space
+		{"Item 3. next", true}, // em space after the period
+		{"word. next", false},
+		{"x . y", false},
+	} {
+		period := strings.Index(tc.text, ".")
+		if got := numberedListPeriod(tc.text, period); got != tc.want {
+			t.Errorf("%q: got %v, want %v", tc.text, got, tc.want)
+		}
 	}
 }
