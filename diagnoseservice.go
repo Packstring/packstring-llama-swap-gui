@@ -8,6 +8,7 @@ import (
 
 	"github.com/packstring/packstring/internal/configstore"
 	"github.com/packstring/packstring/internal/diagnose"
+	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/lanes"
 	"github.com/packstring/packstring/internal/library"
 	"github.com/packstring/packstring/internal/loadstage"
@@ -25,6 +26,11 @@ const streamSettle = 1500 * time.Millisecond
 func (s *LanesService) diagnoseFailure(id string, since time.Time, loadErr string, crashed bool) {
 	time.Sleep(streamSettle)
 	in := diagnose.Input{Model: id, LoadError: loadErr, Crashed: crashed}
+	s.mu.Lock()
+	host := s.host[id]
+	series := append([]hostmem.ProcessMemory(nil), s.hostSeries[id]...)
+	s.mu.Unlock()
+	in.Shared = s.sharedDiagnosis(host, series)
 	if oplog != nil {
 		es, _ := oplog.Query(logstore.Filter{
 			Model:   id,

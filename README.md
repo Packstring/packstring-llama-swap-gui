@@ -19,6 +19,7 @@ Packstring does not replace llama-swap. It is not a chat app. Use a client such 
 - SYCL builds may need Intel's oneAPI Base Toolkit. Packstring finds `ONEAPI_ROOT` or the default `%ProgramFiles(x86)%\Intel\oneAPI` install and adds its runtime folders to the model's PATH. The Intel graphics driver still provides the Level Zero loader.
 - Estimates VRAM use, recommends placements, benchmarks backends, and provides per-model tuning.
 - Shows what a loaded model actually used on each GPU: weights, KV cache, compute buffers, draft or vision buffers, host RAM, and the pre-load estimate beside the measured total.
+- Before loading, checks Windows commit headroom against the model's current RAM estimate plus a safety margin. While a model runs, the Models and GPU lanes pages show its private commit, working set, and per-adapter shared system memory. A growing shared counter on the RTX 4070 is diagnosed as possible driver spill and only suggests NVIDIA's “Prefer No Sysmem Fallback” setting; Packstring never changes driver settings.
 - The memory breakdown comes from `llama-server`'s own load log at log level 4. Existing models stay unchanged; their lane card can preview a `-lv 4` change for the next load (about 250 extra log lines), while newly added models use it by default.
 - Shows generation and prompt speed trends, average tok/W, GPU power against a known limit where available, and fan telemetry where the driver reports it.
 - Optionally shows measured GPU-only energy and electricity cost over the selected window; it never estimates whole-system power.

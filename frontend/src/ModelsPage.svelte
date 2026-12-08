@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { Browser, Events } from '@wailsio/runtime';
   import { errText } from './errText';
-  import { BenchService, ConfigService, ModelsService, PresetsService } from '../bindings/github.com/packstring/packstring';
+  import { BenchService, ConfigService, LanesService, ModelsService, PresetsService } from '../bindings/github.com/packstring/packstring';
   import { BenchProgress } from '../bindings/events';
   import { guardSave } from './saveGuardState.svelte';
   import { formatBytes, gib } from './format';
@@ -15,6 +15,7 @@
     PlacePlan,
     PlaceRequest,
   } from '../bindings/github.com/packstring/packstring/models';
+  import type { LanesView } from '../bindings/github.com/packstring/packstring/models';
   import type { ImportModel, ModelSummary } from '../bindings/github.com/packstring/packstring/internal/configstore/models';
   import type { Preset } from '../bindings/github.com/packstring/packstring/internal/presets/models';
   import type { GPU } from '../bindings/github.com/packstring/packstring/internal/gpu/models';
@@ -44,6 +45,7 @@
   let showBuilds = $state(false);
   let presets = $state<Preset[]>([]);
   let configured = $state<ModelSummary[]>([]);
+  let laneView = $state<LanesView | null>(null);
   let configReports = $state<ImportModel[]>([]);
   let buildPins = $state<Record<string, boolean>>({});
   let buildPinPaths = $state<Record<string, string>>({});
@@ -123,6 +125,7 @@
   async function loadConfigured() {
     try {
       configured = (await ConfigService.Load()).models ?? [];
+      try { laneView = await LanesService.Get(); } catch { /* live memory is optional */ }
       configReports = (await ModelsService.ConfigReports()) ?? [];
       const pins = await Promise.all(configured.map(async (m) => [m.id, await ModelsService.BuildPinned(m.id), await ModelsService.ModelBuildPin(m.id)] as const));
       buildPins = Object.fromEntries(pins.map(([id, pinned]) => [id, pinned]));
@@ -131,6 +134,9 @@
     } catch {
       // The model library remains useful when config.yaml is not ready yet.
     }
+  }
+  async function loadConfiguredMemory() {
+    try { laneView = await LanesService.Get(); } catch { /* config may not exist yet */ }
   }
 
   async function adoptModel(id: string) {
@@ -319,6 +325,7 @@
     release ? builds.find((b) => b.source === 'Packstring' && b.path.toLowerCase().includes(`\\${release!.tag}-${id}\\`.toLowerCase()))?.path : undefined;
   const dl = (id: string) => (release ? downloads.find((d) => d.tag === release!.tag && d.flavor === id) : undefined);
   const mib = (b: number) => Math.round(b / 1048576);
+  const formatMiB = (mib: number) => formatBytes(mib * 1048576);
   function openBuilds() {
     showBuilds = true;
     if (!release && !releaseLoading) checkRelease();
@@ -343,7 +350,8 @@
       if (builds.some((b) => !b.checked)) loadBuilds();
       if (downloads.some((d) => d.state === 'running')) refreshDownloads();
     }, 700);
-    return () => { off(); clearInterval(t); };
+    const memoryTimer = setInterval(loadConfiguredMemory, 2000);
+    return () => { off(); clearInterval(t); clearInterval(memoryTimer); };
   });
 
   const gpus = $derived(lib?.gpus ?? []);
@@ -381,6 +389,7 @@
   });
   const selected = $derived(lib?.models?.find((m) => m.path === selectedPath) ?? null);
   const viewedPreset = $derived(presets.find((p) => p.name === presetViewName) ?? null);
+  const configuredLaneModel = (id: string) => [...(laneView?.lanes ?? []).flatMap((lane) => lane.models ?? []), ...(laneView?.split ?? []), ...(laneView?.unpinned ?? [])].find((model) => model.id === id);
 
   const benchGPUModel = $derived(gpuBy[benchGPU ?? -1]);
   const benchOptions = $derived.by(() => {
@@ -1151,6 +1160,7 @@
           {#each configured as model (model.id)}
             {@const pinPath = buildPinPaths[model.id] ?? ''}
             {@const report = configReport(model.id)}
+            {@const running = configuredLaneModel(model.id)}
             <div class="row between wrap configured-row">
               <span class="configured-name"><strong>{model.id}</strong>{#if model.name} <span class="muted small">{model.name}</span>{/if}{#if report?.fromConfig && !report.adopted}<span class="tag">From your config</span>{/if}</span>
               <div class="row wrap">
@@ -1170,6 +1180,7 @@
                   {#each switchOptions[model.id] ?? [] as b (b.path)}<option value={b.path}>{b.label}</option>{/each}
                 </select>
               </div>
+              {#if running?.hostMemory}<span class="muted small configured-memory">Running: private {formatMiB(running.hostMemory.privateMiB ?? 0)} · working set {formatMiB(running.hostMemory.workingSetMiB ?? 0)} · shared {formatMiB(running.hostMemory.sharedMiB ?? 0)}{running.hostMemory.shared?.length ? ` (${running.hostMemory.shared.map((shared) => `${shared.gpu.name} ${formatMiB(shared.sharedMiB ?? 0)}`).join(' · ')})` : ''}{running.hostMemory.sharedGrowing ? ' · shared memory growing' : ''}</span>{/if}
               {#if report?.warnings?.length}
                 <span class="muted small config-warning">Warnings: {report.warnings.join('; ')}</span>
               {/if}
@@ -1806,6 +1817,7 @@
   .configured-presets { display: grid; gap: 5px; }
   .configured-row { border-top: 1px solid var(--border); padding-top: 5px; }
   .configured-name { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+  .configured-memory { flex-basis: 100%; font-variant-numeric: tabular-nums; }
   .config-warning { flex-basis: 100%; color: var(--warn); }
   .switch-row { width: 100%; }
   .storage { margin-top: calc(-1 * var(--sp-1)); }
