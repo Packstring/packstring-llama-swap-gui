@@ -142,18 +142,22 @@ type GPUFit struct {
 // LibraryModel is one compatible model.
 type LibraryModel struct {
 	library.Entry
-	Arch             string   `json:"arch"`
-	Params           string   `json:"params"`
-	Quant            string   `json:"quant"`
-	MaxCtx           int      `json:"maxCtx"`
-	NeedMiB          int      `json:"needMiB"` // one GPU, defaultCtx, f16 KV, flash attention
-	Fits             []GPUFit `json:"fits"`
-	RecommendedSplit []int    `json:"recommendedSplit,omitempty"`
-	SplitFits        []GPUFit `json:"splitFits,omitempty"`
-	Overall          string   `json:"overall"`
-	InConfig         []string `json:"inConfig"` // llama-swap model IDs already using this file
-	Layers           int      `json:"layers"`
-	Experts          int      `json:"experts"` // MoE expert count; 0 for dense models
+	Arch                string                    `json:"arch"`
+	Params              string                    `json:"params"`
+	Quant               string                    `json:"quant"`
+	MaxCtx              int                       `json:"maxCtx"`
+	NeedMiB             int                       `json:"needMiB"` // one GPU, defaultCtx, f16 KV, flash attention
+	Fits                []GPUFit                  `json:"fits"`
+	RecommendedSplit    []int                     `json:"recommendedSplit,omitempty"`
+	SplitFits           []GPUFit                  `json:"splitFits,omitempty"`
+	Overall             string                    `json:"overall"`
+	InConfig            []string                  `json:"inConfig"` // llama-swap model IDs already using this file
+	Layers              int                       `json:"layers"`
+	Experts             int                       `json:"experts"` // MoE expert count; 0 for dense models
+	LookupMiB           int                       `json:"lookupMiB,omitempty"`
+	LookupPatterns      []string                  `json:"lookupPatterns,omitempty"`
+	UnknownLargeTensors []estimator.UnknownTensor `json:"unknownLargeTensors,omitempty"`
+	KV                  estimator.KVEstimate      `json:"kv"`
 }
 
 // Hidden is a .gguf the library won't offer, and why.
@@ -596,7 +600,8 @@ func (m *ModelsService) Library() LibraryView {
 		lm := LibraryModel{
 			Entry: e, Arch: ie.info.Arch, Params: ie.info.Parameters, Quant: ie.info.Quant,
 			MaxCtx: ie.info.MaxCtx, NeedMiB: ie.need, InConfig: used[strings.ToLower(e.Path)],
-			Layers: ie.info.Layers, Experts: ie.info.ExpertCount,
+			Layers: ie.info.Layers, Experts: ie.info.ExpertCount, LookupMiB: ie.info.LookupMiB,
+			LookupPatterns: ie.info.LookupPatterns, UnknownLargeTensors: ie.info.UnknownLargeTensors, KV: ie.info.KV,
 		}
 		best := FitTooBig
 		rank := map[string]int{FitNow: 0, FitTight: 1, FitWhenFree: 2, FitOthers: 3, FitSplit: 4, FitTooBig: 5}
@@ -1253,6 +1258,71 @@ type PlacePlan struct {
 	pools       map[string]int
 }
 
+// addLookupFlags makes the safety-critical lookup placement explicit. The
+// catalogue is authoritative: an unchecked build gets a message, while a
+// checked build that cannot do the placement is rejected before preview.
+func addLookupFlags(extra string, info estimator.Result, bv BackendView, issue func(string, string)) string {
+	if len(info.LookupPatterns) == 0 {
+		return extra
+	}
+	if !bv.FlagsChecked {
+		issue("info", "this model has a lookup table; Packstring will add CPU placement and explicit lazy loading after the build's --help has been checked")
+		return extra
+	}
+	if len(bv.Flags) == 0 {
+		issue("error", "this model has a lookup table, but Packstring could not read the build's flag catalogue; CPU placement was not generated")
+		return extra
+	}
+	flag := func(names ...string) string {
+		for _, name := range names {
+			if bv.Flags.Has(name) {
+				return name
+			}
+		}
+		return ""
+	}
+	override := flag("-ot", "--override-tensor")
+	lazy := flag("--lazy-mode", "-lzm")
+	if override == "" {
+		issue("error", "this build cannot keep lookup tables on the CPU because it has no -ot/--override-tensor flag")
+	}
+	if lazy == "" {
+		issue("error", "this build cannot select lazy loading for lookup tables because it has no --lazy-mode flag")
+	}
+	parsed := lanes.Parse("llama-server " + extra)
+	mode := "mmap"
+	if v := parsed.LoadMode; v != "" && v != "auto" {
+		mode = v
+	}
+	lazyMode := "on"
+	if v := parsed.LazyMode; v != "" && v != "auto" {
+		lazyMode = v
+	}
+	if override != "" {
+		patterns := make([]string, 0, len(info.LookupPatterns))
+		for _, pattern := range info.LookupPatterns {
+			patterns = append(patterns, estimator.LookupOverride(pattern))
+		}
+		extra = strings.TrimSpace(extra + " " + override + " " + quoteArg(strings.Join(patterns, ",")))
+	}
+	if lazy != "" && (parsed.LazyMode == "" || parsed.LazyMode == "auto") {
+		extra = strings.TrimSpace(extra + " " + lazy + " " + quoteArg(lazyMode))
+	}
+	if modern := flag("--load-mode", "-lm"); modern != "" {
+		if parsed.LoadMode == "" || parsed.LoadMode == "auto" {
+			extra = strings.TrimSpace(extra + " " + modern + " " + quoteArg(mode))
+		}
+	} else {
+		legacy := map[string]string{"mmap": "--mmap", "none": "--no-mmap", "dio": "--direct-io"}[mode]
+		if legacy == "" || !bv.Flags.Has(legacy) {
+			issue("error", "this build cannot select mmap loading for lookup tables")
+		} else {
+			extra = strings.TrimSpace(extra + " " + legacy)
+		}
+	}
+	return extra
+}
+
 var idUnsafe = strings.NewReplacer(" ", "-", "_", "-", ".", "-", "/", "-", `\`, "-", ":", "-")
 
 func suggestID(file string, taken map[string]bool) string {
@@ -1408,6 +1478,8 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 		// and would stop the model from starting.
 		extra = strings.TrimSpace(fmt.Sprintf("--n-cpu-moe %d %s", r.CPUExpertLayers, extra))
 	}
+	lookupInfo := m.cachedInfo(r.Model).info
+	extra = addLookupFlags(extra, lookupInfo, bv, issue)
 	if r.MMProj != "" {
 		extra = strings.TrimSpace("--mmproj " + quoteArg(r.MMProj) + " " + extra)
 	}

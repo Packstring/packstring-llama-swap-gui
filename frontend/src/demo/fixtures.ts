@@ -141,6 +141,7 @@ const fit = (gpu: number, free: number, need: number): M.GPUFit => ({
 const lib = (file: string, name: string, arch: string, params: string, quant: string, fileMiB: number, need: number, inConfig: string[] | null, experts = 0): M.LibraryModel => ({
   path: `${MODELS}\\${file}`, name, folder: MODELS, root: MODELS, fileMiB, mmproj: '', arch, params, quant, maxCtx: 131072, needMiB: need,
   fits: [fit(0, 9000, need), fit(1, 15800, need)], overall: need <= 15800 ? 'fits' : need <= 23900 ? 'fits-when-free' : 'split', inConfig, layers: 48, experts,
+  kv: { fullAttentionLayers: 0, slidingWindowLayers: 0, recurrentLayers: 0, fullMiB: 0, slidingMiB: 0, recurrentMiB: 0, totalMiB: 0 },
 });
 export const library = (): M.LibraryView => ({
   defaultCtx: 16384, gpus, hidden: [],

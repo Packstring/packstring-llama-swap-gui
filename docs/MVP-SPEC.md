@@ -221,6 +221,8 @@ switches intact for builds that do not advertise `--load-mode`.
 - **Per-GPU fit bars:** estimate (weights + KV + compute buffer) + headroom against free VRAM, coloured green, amber (< 10 % spare) or red (won't fit). A "Suggest" button picks the split ratio that balances the spare VRAM on both cards.
 - **Windows host-memory check:** immediately before a load, Packstring compares the current estimate's RAM figure plus a safety margin with `CommitLimit − CommitTotal` from `GetPerformanceInfo`. It blocks a load that would exceed current commit headroom and warns when the page file is disabled or small. The RAM figure is a temporary input; issue #15 will replace it with a predicted private-commit figure.
 - Context slider that recalculates the KV estimate live.
+- GGUF tensor roles are identified by tensor name. Lookup and n-gram/Engram tables are estimated as CPU-resident and the model card reports their size. The generated command uses `-ot per_layer_token_embd=CPU`, `--load-mode mmap`, and `--lazy-mode on` when the selected build advertises those flags; `lazy-mode off` remains an explicit user choice. Large unfamiliar table-like tensors are shown as unrecognised instead of being guessed into VRAM or RAM.
+- KV estimates use the GGUF attention layer pattern, sliding-window size, and SSM/linear state metadata. The model card distinguishes full-attention, sliding-window, and recurrent layers, and does not charge a growing KV cache to recurrent layers.
 
 **Validation rules (warnings, errors, and where each comes from)**
 
