@@ -154,6 +154,12 @@ type LibraryModel struct {
 	InConfig            []string                  `json:"inConfig"` // llama-swap model IDs already using this file
 	Layers              int                       `json:"layers"`
 	Experts             int                       `json:"experts"` // MoE expert count; 0 for dense models
+	DriveKind           string                    `json:"driveKind"`
+	DriveBus            string                    `json:"driveBus"`
+	DriveVolume         string                    `json:"driveVolume,omitempty"`
+	StorageWarning      string                    `json:"storageWarning,omitempty"`
+	SlotSavePath        string                    `json:"slotSavePath,omitempty"`
+	SlotSaveAdvice      string                    `json:"slotSaveAdvice,omitempty"`
 	LookupMiB           int                       `json:"lookupMiB,omitempty"`
 	LookupPatterns      []string                  `json:"lookupPatterns,omitempty"`
 	UnknownLargeTensors []estimator.UnknownTensor `json:"unknownLargeTensors,omitempty"`
@@ -583,6 +589,7 @@ func (m *ModelsService) Library() LibraryView {
 		}
 	}
 	used := m.modelsInConfig()
+	commands := m.modelCommandsByPath()
 	loaded := m.loadedOn()
 	for _, e := range library.Scan(roots) {
 		ie := m.cachedInfo(e.Path)
@@ -602,6 +609,16 @@ func (m *ModelsService) Library() LibraryView {
 			MaxCtx: ie.info.MaxCtx, NeedMiB: ie.need, InConfig: used[strings.ToLower(e.Path)],
 			Layers: ie.info.Layers, Experts: ie.info.ExpertCount, LookupMiB: ie.info.LookupMiB,
 			LookupPatterns: ie.info.LookupPatterns, UnknownLargeTensors: ie.info.UnknownLargeTensors, KV: ie.info.KV,
+		}
+		storage := library.StorageForPath(e.Path)
+		lm.DriveKind, lm.DriveBus, lm.DriveVolume = string(storage.Kind), storage.Bus, storage.Volume
+		lm.StorageWarning = library.StorageWarning(storage, "", 0)
+		if c, ok := commands[libraryPathKey(e.Path)]; ok {
+			if warning := library.StorageWarning(storage, c.LazyMode, c.CPUMoE); warning != "" {
+				lm.StorageWarning = warning
+			}
+			lm.SlotSavePath = c.SlotSavePath
+			lm.SlotSaveAdvice = library.SlotSaveAdvice(c.SlotSavePath)
 		}
 		best := FitTooBig
 		rank := map[string]int{FitNow: 0, FitTight: 1, FitWhenFree: 2, FitOthers: 3, FitSplit: 4, FitTooBig: 5}
@@ -647,6 +664,26 @@ func (m *ModelsService) Library() LibraryView {
 		v.Models = append(v.Models, lm)
 	}
 	return v
+}
+
+func (m *ModelsService) modelCommandsByPath() map[string]lanes.Cmd {
+	out := map[string]lanes.Cmd{}
+	d, err := m.loadConfig()
+	if err != nil {
+		return out
+	}
+	models, err := configstore.Models(d.Text)
+	if err != nil {
+		return out
+	}
+	global := configstore.GlobalMacros(d.Text)
+	for _, model := range models {
+		c := lanes.Parse(lanes.Expand(model.Cmd, model.ID, model.Macros, global))
+		if c.Model != "" {
+			out[libraryPathKey(c.Model)] = c
+		}
+	}
+	return out
 }
 
 func libraryPathKey(p string) string { return strings.ToLower(filepath.Clean(p)) }
