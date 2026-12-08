@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, path string, size int) {
@@ -189,5 +190,62 @@ func TestIsMMProj(t *testing.T) {
 		if got := IsMMProj(filepath.Join("x", name)); got != want {
 			t.Errorf("IsMMProj(%s) = %v, want %v", name, got, want)
 		}
+	}
+}
+
+func TestClassifyStorage(t *testing.T) {
+	tests := []struct {
+		name                string
+		net, known, penalty bool
+		bus                 uint32
+		kind                StorageKind
+		busName             string
+	}{
+		{"nvme", false, true, false, busTypeNVMe, StorageNVMeSSD, "NVMe"},
+		{"sata ssd", false, true, false, busTypeSATA, StorageSATASSD, "SATA"},
+		{"sata hdd", false, true, true, busTypeSATA, StorageHDD, "SATA"},
+		{"usb", false, false, false, busTypeUSB, StorageUSB, "USB"},
+		{"network", true, false, false, 0, StorageNetwork, "network"},
+		{"unknown", false, false, false, 0, StorageUnknown, "unknown"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ClassifyStorage(tt.net, tt.known, tt.penalty, tt.bus)
+			if got.Kind != tt.kind || got.Bus != tt.busName {
+				t.Fatalf("got %+v, want kind %q bus %q", got, tt.kind, tt.busName)
+			}
+		})
+	}
+}
+
+func TestStorageWarning(t *testing.T) {
+	if got := StorageWarning(StorageInfo{Kind: StorageNVMeSSD}, "on", 2); got != "" {
+		t.Errorf("NVMe warning = %q", got)
+	}
+	if got := StorageWarning(StorageInfo{Kind: StorageHDD}, "on", 0); got == "" {
+		t.Error("lazy HDD should warn")
+	}
+	if got := StorageWarning(StorageInfo{Kind: StorageUSB}, "off", 2); got == "" {
+		t.Error("CPU experts on USB should warn")
+	}
+	if got := StorageWarning(StorageInfo{Kind: StorageNetwork}, "off", 0); got == "" {
+		t.Error("network storage should warn")
+	}
+}
+
+func TestDetectThrash(t *testing.T) {
+	base := time.Unix(0, 0)
+	thresholds := ThrashThresholds{Window: 2 * time.Second, ReadBytesPerSecond: 100, HardFaultsPerSec: 10, SustainedIntervals: 2}
+	rows := []IOStats{
+		{At: base, ReadBytes: 0, HardFaults: 0},
+		{At: base.Add(time.Second), ReadBytes: 200, HardFaults: 20},
+		{At: base.Add(2 * time.Second), ReadBytes: 400, HardFaults: 40},
+	}
+	if !DetectThrash(rows, thresholds) {
+		t.Fatal("sustained reads and faults should trigger")
+	}
+	rows[2].HardFaults = 21
+	if DetectThrash(rows, thresholds) {
+		t.Fatal("one quiet interval should clear the streak")
 	}
 }

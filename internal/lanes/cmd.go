@@ -34,6 +34,8 @@ type Cmd struct {
 	CPUMoE           int      `json:"cpuMoe"`         // -ncmoe / --n-cpu-moe
 	Threads          int      `json:"threads"`        // -t / --threads
 	CacheRam         int      `json:"cacheRam"`       // --cache-ram, MiB of prompt cache
+	LazyMode         string   `json:"lazyMode"`       // --lazy-mode
+	SlotSavePath     string   `json:"slotSavePath"`   // --slot-save-path
 	Parallel         int      `json:"parallel"`       // -np / --parallel
 	Temp             float64  `json:"temp"`           // --temp / --temperature
 	TopP             float64  `json:"topP"`           // --top-p
@@ -252,6 +254,10 @@ func Parse(cmd string) Cmd {
 		case "--cache-ram":
 			c.CacheRam, _ = strconv.Atoi(next())
 			c.present["cacheRam"] = true
+		case "--lazy-mode":
+			c.LazyMode = next()
+		case "--slot-save-path":
+			c.SlotSavePath = next()
 		case "-np", "--parallel":
 			c.Parallel, _ = strconv.Atoi(next())
 			c.present["parallel"] = true

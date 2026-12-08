@@ -137,6 +137,14 @@ gh attestation verify <file> --repo Packstring/packstring-llama-swap-gui
 
 Your models and your llama-swap `config.yaml` stay where you put them. A Scoop install is removed with `scoop uninstall packstring` (steps 1 and 2 still apply; Packstring hides its own uninstall for Scoop and winget copies).
 
+### Model storage and SSD wear
+
+The Models page shows the drive behind each model as NVMe SSD, SATA SSD, HDD, USB, network, or unknown. On Windows Packstring checks the model's volume and the physical disk behind it; volumes spanning more than one disk are reported as unknown. Network paths and mapped network drives are called out because lazy model tables and CPU-resident MoE experts can make them much slower. When a configured model uses `--lazy-mode` or CPU experts on slower storage, the card suggests `--lazy-mode off` or moving the model to a local NVMe SSD.
+
+Reads do not normally wear out an SSD. The main write-related concerns are the page file when RAM is under pressure and llama.cpp slot saves. If a model command contains `--slot-save-path`, Packstring shows the destination and advises using a drive other than the OS/page-file drive. Slot-save size depends on the slot and context settings; Packstring does not invent a size until it has a measurement.
+
+A Windows Dev Drive is a reasonable place for a models folder when its performance and security trade-offs suit your machine. A narrow Microsoft Defender real-time scanning exclusion can reduce first-load overhead for very large model files, but it lowers protection for that folder and is an explicit Windows-user choice. Packstring never creates Defender exclusions. Live disk-thrash warnings are deferred until Windows process read counters and hard-page-fault accounting have been verified; `GetProcessIoCounters` may not include mmap page faults.
+
 ### Optional Windows service
 
 The **Install Windows service** button on the **Settings** page asks for administrator permission. The service starts llama-swap at boot, keeps inference running after the GUI closes or the user logs out, captures logs, restores the last models after a restart, and runs the LAN gateway.

@@ -181,7 +181,7 @@ Big MoE models keep experts in system RAM, newer models ship tables meant to sta
 | [#19](https://github.com/Packstring/packstring-llama-swap-gui/issues/19) | Flag catalog: `--load-mode`, `--lazy-mode`, `--fit-target`, `-cmoe`, `--moe-cache-mib`, MTP | S–M | P2 | In progress |
 | [#20](https://github.com/Packstring/packstring-llama-swap-gui/issues/20) | Tune `--moe-cache-mib` in the MoE spill regime; prefer single-vendor backends for it | M | P2 | Open |
 | [#21](https://github.com/Packstring/packstring-llama-swap-gui/issues/21) | Load mode per model (`dio` or `mmap`), one load at a time | S–M | P2 | Open |
-| [#22](https://github.com/Packstring/packstring-llama-swap-gui/issues/22) | Storage awareness: drive type, disk writes, Defender and Dev Drive advice, thrash warning | M | P2 | In progress |
+| [#22](https://github.com/Packstring/packstring-llama-swap-gui/issues/22) | Storage awareness: drive type, disk writes, Defender and Dev Drive advice, thrash warning | M | P2 | Mostly done 2026-12-08; live thrash sampler still open |
 | [#23](https://github.com/Packstring/packstring-llama-swap-gui/issues/23) | Record the Strata decision | S | P2 | Done 2026-12-08 |
 
 ## Not planned
