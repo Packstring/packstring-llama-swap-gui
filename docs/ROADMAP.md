@@ -166,6 +166,10 @@ These are the "Next" items from the same research. They build on Stage 5 and shi
 | [#7](https://github.com/Packstring/packstring-llama-swap-gui/issues/7) | Per-model chat-template override with a tool-call test; one-click "Gaming mode" | S | P2 (medium–high) | Done 2026-12-01 |
 | [#8](https://github.com/Packstring/packstring-llama-swap-gui/issues/8) | Per-key usage accounting and quotas on the LAN API | M | P2 (medium) | Done 2026-12-01 |
 
+## Not planned
+
+- **Strata:** Packstring will not integrate Strata or build a competing engine. Since v0.2.16 Strata has been its own engine, with its own flags, per-model engines and support for only a few model families. It has no Vulkan support, so it cannot span the XTX and 4070 in one process; it also has no security audit and recommends an elevated scheduled task. Packstring does not download or run third-party installers. Instead, Packstring will tune mainline llama.cpp's `-ncmoe`, `-ot` and `--moe-cache-mib` options. Users may point a llama-swap entry at an OpenAI-compatible server they installed and started themselves; that counts only as declared capacity. Revisit if Strata gains Vulkan support and a llama-server-compatible CLI, an independent test shows it is more than 1.5× faster than tuned mainline on models in use, or mainline's expert cache stalls on Vulkan and ROCm.
+
 ## Public release
 
 The maintainer's private repo stays the working repo. `main` and the `v*` tags mirror automatically to the public repo, [Packstring/packstring-llama-swap-gui](https://github.com/Packstring/packstring-llama-swap-gui).
