@@ -176,9 +176,9 @@ Big MoE models keep experts in system RAM, newer models ship tables meant to sta
 | [#14](https://github.com/Packstring/packstring-llama-swap-gui/issues/14) | Measure RAM, commit and SSD behaviour of MoE and lookup-table models on the dev box | S | P1 (first) | Open |
 | [#15](https://github.com/Packstring/packstring-llama-swap-gui/issues/15) | Split the RAM estimate into commit, mapped and shared memory | M | P1 | Open |
 | [#16](https://github.com/Packstring/packstring-llama-swap-gui/issues/16) | Host-RAM capacity pool next to the GPU pools; explicit `--cache-ram` | M | P1 | Open |
-| [#17](https://github.com/Packstring/packstring-llama-swap-gui/issues/17) | Windows memory probes: commit check before launch, per-process measurement after load, sysmem-fallback detection | M | P1 | In progress |
+| [#17](https://github.com/Packstring/packstring-llama-swap-gui/issues/17) | Windows memory probes: commit check before launch, per-process measurement after load, sysmem-fallback detection | M | P1 | Done 2026-12-08; margins use the issue 14 numbers next |
 | [#18](https://github.com/Packstring/packstring-llama-swap-gui/issues/18) | Lookup-table tensors and per-layer KV across model families (Qwen4, Gemma per-layer embeddings, Engram, SSM/linear attention, sliding window) | M–L | P1 | Open |
-| [#19](https://github.com/Packstring/packstring-llama-swap-gui/issues/19) | Flag catalog: `--load-mode`, `--lazy-mode`, `--fit-target`, `-cmoe`, `--moe-cache-mib`, MTP | S–M | P2 | In progress |
+| [#19](https://github.com/Packstring/packstring-llama-swap-gui/issues/19) | Flag catalog: `--load-mode`, `--lazy-mode`, `--fit-target`, `-cmoe`, `--moe-cache-mib`, MTP | S–M | P2 | Done 2026-12-08 |
 | [#20](https://github.com/Packstring/packstring-llama-swap-gui/issues/20) | Tune `--moe-cache-mib` in the MoE spill regime; prefer single-vendor backends for it | M | P2 | Open |
 | [#21](https://github.com/Packstring/packstring-llama-swap-gui/issues/21) | Load mode per model (`dio` or `mmap`), one load at a time | S–M | P2 | Open |
 | [#22](https://github.com/Packstring/packstring-llama-swap-gui/issues/22) | Storage awareness: drive type, disk writes, Defender and Dev Drive advice, thrash warning | M | P2 | Mostly done 2026-12-08; live thrash sampler still open |

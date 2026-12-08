@@ -30,8 +30,12 @@ func (s *LanesService) ServiceStartup(ctx context.Context, _ application.Service
 	return nil
 }
 
-// ServiceShutdown stops the background crash watch.
+// ServiceShutdown stops the background crash watch and releases the host
+// probe's PDH handle.
 func (s *LanesService) ServiceShutdown() error {
+	if closer, ok := s.hostProbe.(interface{ Close() error }); ok {
+		defer closer.Close()
+	}
 	s.mu.Lock()
 	cancel, done := s.watchCancel, s.watchDone
 	s.watchCancel, s.watchDone = nil, nil

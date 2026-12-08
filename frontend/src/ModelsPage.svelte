@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { Browser, Events } from '@wailsio/runtime';
   import { errText } from './errText';
-  import { BenchService, ConfigService, ModelsService, PresetsService } from '../bindings/github.com/packstring/packstring';
+  import { BenchService, ConfigService, LanesService, ModelsService, PresetsService } from '../bindings/github.com/packstring/packstring';
   import { BenchProgress } from '../bindings/events';
   import { guardSave } from './saveGuardState.svelte';
   import { formatBytes, gib } from './format';
@@ -15,6 +15,7 @@
     PlacePlan,
     PlaceRequest,
   } from '../bindings/github.com/packstring/packstring/models';
+  import type { LanesView } from '../bindings/github.com/packstring/packstring/models';
   import type { ImportModel, ModelSummary } from '../bindings/github.com/packstring/packstring/internal/configstore/models';
   import type { Preset } from '../bindings/github.com/packstring/packstring/internal/presets/models';
   import type { GPU } from '../bindings/github.com/packstring/packstring/internal/gpu/models';
@@ -44,6 +45,7 @@
   let showBuilds = $state(false);
   let presets = $state<Preset[]>([]);
   let configured = $state<ModelSummary[]>([]);
+  let laneView = $state<LanesView | null>(null);
   let configReports = $state<ImportModel[]>([]);
   let buildPins = $state<Record<string, boolean>>({});
   let buildPinPaths = $state<Record<string, string>>({});
@@ -123,6 +125,7 @@
   async function loadConfigured() {
     try {
       configured = (await ConfigService.Load()).models ?? [];
+      try { laneView = await LanesService.Get(); } catch { /* live memory is optional */ }
       configReports = (await ModelsService.ConfigReports()) ?? [];
       const pins = await Promise.all(configured.map(async (m) => [m.id, await ModelsService.BuildPinned(m.id), await ModelsService.ModelBuildPin(m.id)] as const));
       buildPins = Object.fromEntries(pins.map(([id, pinned]) => [id, pinned]));
@@ -131,6 +134,9 @@
     } catch {
       // The model library remains useful when config.yaml is not ready yet.
     }
+  }
+  async function loadConfiguredMemory() {
+    try { laneView = await LanesService.Get(); } catch { /* config may not exist yet */ }
   }
 
   async function adoptModel(id: string) {
@@ -319,6 +325,7 @@
     release ? builds.find((b) => b.source === 'Packstring' && b.path.toLowerCase().includes(`\\${release!.tag}-${id}\\`.toLowerCase()))?.path : undefined;
   const dl = (id: string) => (release ? downloads.find((d) => d.tag === release!.tag && d.flavor === id) : undefined);
   const mib = (b: number) => Math.round(b / 1048576);
+  const formatMiB = (mib: number) => formatBytes(mib * 1048576);
   function openBuilds() {
     showBuilds = true;
     if (!release && !releaseLoading) checkRelease();
@@ -343,7 +350,8 @@
       if (builds.some((b) => !b.checked)) loadBuilds();
       if (downloads.some((d) => d.state === 'running')) refreshDownloads();
     }, 700);
-    return () => { off(); clearInterval(t); };
+    const memoryTimer = setInterval(loadConfiguredMemory, 2000);
+    return () => { off(); clearInterval(t); clearInterval(memoryTimer); };
   });
 
   const gpus = $derived(lib?.gpus ?? []);
@@ -381,6 +389,7 @@
   });
   const selected = $derived(lib?.models?.find((m) => m.path === selectedPath) ?? null);
   const viewedPreset = $derived(presets.find((p) => p.name === presetViewName) ?? null);
+  const configuredLaneModel = (id: string) => [...(laneView?.lanes ?? []).flatMap((lane) => lane.models ?? []), ...(laneView?.split ?? []), ...(laneView?.unpinned ?? [])].find((model) => model.id === id);
 
   const benchGPUModel = $derived(gpuBy[benchGPU ?? -1]);
   const benchOptions = $derived.by(() => {
@@ -520,6 +529,14 @@
   let backendManual = $state(false);
   let ctx = $state(8192);
   let kv = $state('f16');
+  let loadMode = $state('');
+  let lazyMode = $state('');
+  let fitTarget = $state('');
+  let cpuExperts = $state(false);
+  let moeCacheMiB = $state(0);
+  let specType = $state('');
+  let draftKV = $state('');
+  let draftKVV = $state('');
   let flashAttn = $state('on');
 
   // Picking a preset fills the form's own fields, so the form shows what will
@@ -533,6 +550,14 @@
     if (k) kv = k;
     const fa = val('--flash-attn');
     if (fa) flashAttn = fa;
+    loadMode = val('--load-mode') ?? (opts.some((o) => o.flag === '--mmap') ? 'mmap' : opts.some((o) => o.flag === '--no-mmap') ? 'none' : opts.some((o) => o.flag === '--direct-io') ? 'dio' : '');
+    lazyMode = val('--lazy-mode') ?? '';
+    fitTarget = val('--fit-target') ?? '';
+    cpuExperts = opts.some((o) => o.flag === '--cpu-moe');
+    moeCacheMiB = Number(val('--moe-cache-mib') || 0);
+    specType = val('--spec-type') ?? '';
+    draftKV = val('--spec-draft-type-k') ?? '';
+    draftKVV = val('--spec-draft-type-v') ?? '';
   }
   let vision = $state(true);
   let extraArgs = $state('--jinja');
@@ -587,6 +612,14 @@
     if (selGPUs.length === 2) share = defaultShare();
     backend = '';
     backendManual = false;
+    loadMode = '';
+    lazyMode = '';
+    fitTarget = '';
+    cpuExperts = false;
+    moeCacheMiB = 0;
+    specType = '';
+    draftKV = '';
+    draftKVV = '';
     presetName = 'Chat';
     loadSwitchOptions(m.inConfig ?? []);
     benchGPU = (m.fits ?? []).find((f) => f.status === 'fits')?.gpu ?? (m.fits ?? [])[0]?.gpu ?? gpus[0]?.index ?? null;
@@ -641,6 +674,14 @@
           backend: backendManual ? backend : '',
           ctx,
           kv,
+          loadMode,
+          lazyMode,
+          fitTarget,
+          cpuExperts,
+          moeCacheMiB,
+          specType,
+          draftKV,
+          draftKVV,
           flashAttn,
           extraArgs,
           cpuExpertLayers: loadCPUMoE,
@@ -1151,6 +1192,7 @@
           {#each configured as model (model.id)}
             {@const pinPath = buildPinPaths[model.id] ?? ''}
             {@const report = configReport(model.id)}
+            {@const running = configuredLaneModel(model.id)}
             <div class="row between wrap configured-row">
               <span class="configured-name"><strong>{model.id}</strong>{#if model.name} <span class="muted small">{model.name}</span>{/if}{#if report?.fromConfig && !report.adopted}<span class="tag">From your config</span>{/if}</span>
               <div class="row wrap">
@@ -1170,6 +1212,7 @@
                   {#each switchOptions[model.id] ?? [] as b (b.path)}<option value={b.path}>{b.label}</option>{/each}
                 </select>
               </div>
+              {#if running?.hostMemory}<span class="muted small configured-memory">Running: private {formatMiB(running.hostMemory.privateMiB ?? 0)} · working set {formatMiB(running.hostMemory.workingSetMiB ?? 0)} · shared {formatMiB(running.hostMemory.sharedMiB ?? 0)}{running.hostMemory.shared?.length ? ` (${running.hostMemory.shared.map((shared) => `${shared.gpu.name} ${formatMiB(shared.sharedMiB ?? 0)}`).join(' · ')})` : ''}{running.hostMemory.sharedGrowing ? ' · shared memory growing' : ''}</span>{/if}
               {#if report?.warnings?.length}
                 <span class="muted small config-warning">Warnings: {report.warnings.join('; ')}</span>
               {/if}
@@ -1587,6 +1630,42 @@
             <select bind:value={kv}><option>f16</option><option>q8_0</option><option>q4_0</option></select>
           </label>
           <label class="field">
+            <span class="lbl">Model loading</span>
+            <select bind:value={loadMode}>
+              <option value="">llama.cpp default</option><option value="auto">Automatic</option><option value="mmap">Memory-map</option><option value="none">No special loading</option><option value="mlock">Keep model in RAM</option><option value="mmap+mlock">Memory-map and keep in RAM</option><option value="dio">Direct I/O</option>
+            </select>
+            <span class="muted small">Controls how the model file is read. The setting is translated for older builds.</span>
+          </label>
+          <label class="field">
+            <span class="lbl">Lazy tensor reading</span>
+            <select bind:value={lazyMode}>
+              <option value="">llama.cpp default</option><option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option>
+            </select>
+            <span class="muted small">Read very large tensors from disk only when needed.</span>
+          </label>
+          <label class="field">
+            <span class="lbl">Fit margin per GPU (MiB)</span>
+            <input bind:value={fitTarget} placeholder="llama.cpp default, e.g. 1024,512" />
+            <span class="muted small">Extra space llama.cpp leaves when fitting layers. One value applies to every GPU.</span>
+          </label>
+          {#if selected.experts > 0}
+            <label class="field check"><input type="checkbox" bind:checked={cpuExperts} /> Keep all MoE experts in system RAM <code>--cpu-moe</code></label>
+            <label class="field">
+              <span class="lbl">MoE GPU cache (MiB)</span>
+              <input class="num" type="number" min="0" bind:value={moeCacheMiB} />
+              <span class="muted small">GPU cache reserved for experts kept in system RAM.</span>
+            </label>
+          {/if}
+          <label class="field">
+            <span class="lbl">Speculative decoding</span>
+            <select bind:value={specType}><option value="">Disabled / model default</option><option value="draft-mtp">MTP draft model</option></select>
+            <span class="muted small">Uses a draft model to propose several tokens at once; the model must provide a compatible MTP head.</span>
+          </label>
+          {#if specType}
+            <label class="field"><span class="lbl">Draft K cache</span><input bind:value={draftKV} placeholder="f16" /></label>
+            <label class="field"><span class="lbl">Draft V cache</span><input bind:value={draftKVV} placeholder="f16" /></label>
+          {/if}
+          <label class="field">
             <span class="lbl">Flash attention</span>
             <select bind:value={flashAttn}><option>on</option><option>auto</option><option>off</option></select>
           </label>
@@ -1820,6 +1899,7 @@
   .configured-presets { display: grid; gap: 5px; }
   .configured-row { border-top: 1px solid var(--border); padding-top: 5px; }
   .configured-name { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+  .configured-memory { flex-basis: 100%; font-variant-numeric: tabular-nums; }
   .config-warning { flex-basis: 100%; color: var(--warn); }
   .switch-row { width: 100%; }
   .storage { margin-top: calc(-1 * var(--sp-1)); }

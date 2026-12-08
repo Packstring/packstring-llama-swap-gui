@@ -23,6 +23,7 @@ import (
 	"github.com/packstring/packstring/internal/gpu"
 	"github.com/packstring/packstring/internal/hostagent"
 	"github.com/packstring/packstring/internal/hostapi"
+	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/langateway"
 	"github.com/packstring/packstring/internal/logstore"
 	"github.com/packstring/packstring/internal/power"
@@ -434,6 +435,17 @@ func (r *runtime) handle(req Request) Response {
 		pid := r.sup.Status().PID
 		r.mu.Unlock()
 		resp.Processes, err = listOwnedLlamaServers(pid)
+	case ActionProcessMemory:
+		probe := hostmem.Windows{}
+		for _, processID := range req.PIDs {
+			memory, measureErr := probe.Process(processID)
+			if measureErr != nil {
+				err = measureErr
+				break
+			}
+			resp.Memory = append(resp.Memory, memory)
+		}
+		_ = probe.Close()
 	case ActionAdminEnroll:
 		if r.admin == nil {
 			err = errors.New("admin API is unavailable")

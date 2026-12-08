@@ -30,7 +30,18 @@ type Model struct {
 	EstimatedMiB                  int              `json:"estimatedMiB"`
 	MeasuredMiB                   int              `json:"measuredMiB"`
 	Memory                        *MemoryBreakdown `json:"memory,omitempty"`
+	HostMemory                    *HostMemory      `json:"hostMemory,omitempty"`
 	MemoryBreakdownNeedsVerbosity bool             `json:"memoryBreakdownNeedsVerbosity,omitempty"`
+}
+
+// HostMemory is measured from the running llama-server process, independently
+// of the optional llama.cpp log-level-4 load breakdown.
+type HostMemory struct {
+	PrivateMiB    int         `json:"privateMiB"`
+	WorkingSetMiB int         `json:"workingSetMiB"`
+	SharedMiB     int         `json:"sharedMiB"`
+	Shared        []MemoryGPU `json:"shared,omitempty"`
+	SharedGrowing bool        `json:"sharedGrowing,omitempty"`
 }
 
 // MemoryBreakdown is the last completed or partial breakdown from this
@@ -54,6 +65,7 @@ type MemoryGPU struct {
 	DraftMiB   int          `json:"draftMiB,omitempty"`
 	VisionMiB  int          `json:"visionMiB,omitempty"`
 	OtherMiB   int          `json:"otherMiB,omitempty"`
+	SharedMiB  int          `json:"sharedMiB,omitempty"`
 }
 
 // DeviceWarning is shown when a remembered --device name now selects another

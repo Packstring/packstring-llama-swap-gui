@@ -45,7 +45,12 @@ func (s *PresetsService) Rename(oldName, newName string) error {
 
 // FormFlags are the options the Add model form sets itself; its fields show
 // the preset's values when one is picked, then win over the preset.
-var FormFlags = []string{"--ctx-size", "--cache-type-k", "--cache-type-v", "--flash-attn"}
+var FormFlags = []string{
+	"--ctx-size", "--cache-type-k", "--cache-type-v", "--flash-attn",
+	"--load-mode", "--lazy-mode", "--fit-target", "--cpu-moe", "--moe-cache-mib",
+	"--spec-type", "--spec-draft-type-k", "--spec-draft-type-v", "--cache-type-k-draft", "--cache-type-v-draft",
+	"--mmap", "--no-mmap", "--direct-io", "--no-direct-io",
+}
 
 // applyBeneathForm overlays a preset on a command built from the Add model
 // form, leaving the form's own settings as the user set them.

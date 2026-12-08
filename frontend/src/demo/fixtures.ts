@@ -34,8 +34,8 @@ export const samples = (): G.Sample[] => [
 
 const cmd = (model: string, dev: string, ctx: number, extra: Partial<L.Cmd> = {}): L.Cmd => ({
   binary: 'C:\\Packstring\\builds\\b6123-vulkan\\llama-server.exe', args: [], model: `${MODELS}\\${model}`, port: '${PORT}', devices: [dev], splitMode: '', tensorSplit: '', mainGPU: 0, overrideTensor: [],
-  ctx, batch: 2048, ubatch: 512, kv: 'q8_0', kvV: 'q8_0', flashAttn: 'on', gpuLayers: 999, cpuMoe: 0, threads: 0, cacheRam: 0, parallel: 2,
-  temp: 0.7, topP: 0.8, repeatPenalty: 1, logVerbosity: 4, hasLogVerbosity: true, mmproj: '', chatTemplate: '', chatTemplateFile: '', jinja: false, llamaServer: true, lazyMode: '', slotSavePath: '', ...extra,
+  ctx, batch: 2048, ubatch: 512, kv: 'q8_0', kvV: 'q8_0', flashAttn: 'on', gpuLayers: 999, loadMode: '', lazyMode: '', fitTarget: '', cpuMoeAll: false, cpuMoe: 0, moeCacheMiB: 0, specType: '', draftKV: '', draftKVV: '', threads: 0, cacheRam: 0, parallel: 2,
+  temp: 0.7, topP: 0.8, repeatPenalty: 1, logVerbosity: 4, hasLogVerbosity: true, mmproj: '', chatTemplate: '', chatTemplateFile: '', jinja: false, llamaServer: true, slotSavePath: '', ...extra,
 });
 
 const model = (id: string, name: string, file: string, dev: string, gpu: number, state: string, fileMiB: number, est: number, ctx: number, line: number, extra: Partial<L.Model> = {}): L.Model => ({

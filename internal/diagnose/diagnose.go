@@ -23,6 +23,7 @@ const (
 	PortInUse     = "port-in-use"
 	Timeout       = "timeout"
 	Unknown       = "unknown"
+	SharedMemory  = "shared-memory-spill"
 )
 
 // Input is the evidence about one failed load.
@@ -33,6 +34,15 @@ type Input struct {
 	MissingDLLs string   // library.Explain(library.MissingDLLs(...)) for the model's build; "" if none
 	Framework   string   // the build's backend: CUDA, ROCm, Vulkan, SYCL, CPU or ""
 	Crashed     bool     // it had loaded and was running, then stopped on its own
+	Shared      []Shared // live host-memory samples associated with this model
+}
+
+// Shared is one adapter's PDH shared-memory reading. Growing is derived from
+// several samples; it is not inferred from a single noisy counter value.
+type Shared struct {
+	Adapter string
+	MiB     int
+	Growing bool
 }
 
 // Diagnosis is what the UI shows on the model's card.
@@ -144,6 +154,9 @@ var exitMissingDLL = regexp.MustCompile(`(?i)(0xc0000135|-1073741515|3221225781)
 // Diagnose picks the most specific explanation the evidence supports.
 func Diagnose(in Input) Diagnosis {
 	text := append(append([]string(nil), in.Lines...), in.LoadError)
+	if d, ok := SharedMemoryWarning(in); ok {
+		return d
+	}
 
 	// A build missing its GPU runtime DLLs loads no GPU backend, so it can
 	// fail as "invalid device: ROCm0" or with STATUS_DLL_NOT_FOUND; either
@@ -202,6 +215,26 @@ func Diagnose(in Input) Diagnosis {
 		Advice:   []string{"The lines below are the last errors it printed. The Logs tab has its full output."},
 		Evidence: lastErrors(text, 4),
 	}
+}
+
+// SharedMemoryWarning explains the driver fallback called out by issue #17.
+// It only names the NVIDIA control-panel setting; Packstring never changes it.
+func SharedMemoryWarning(in Input) (Diagnosis, bool) {
+	for _, shared := range in.Shared {
+		name := strings.ToLower(shared.Adapter)
+		if !shared.Growing || !strings.Contains(name, "4070") {
+			continue
+		}
+		return Diagnosis{
+			Cause: SharedMemory,
+			Title: "The NVIDIA GeForce RTX 4070 is using growing shared system memory for " + in.Model + ".",
+			Advice: []string{
+				`In NVIDIA Control Panel, set “Prefer No Sysmem Fallback” for llama-server.exe.`,
+				"Close other GPU applications or lower the model's context if it still spills.",
+			},
+		}, true
+	}
+	return Diagnosis{}, false
 }
 
 func dllAdvice(in Input) []string {

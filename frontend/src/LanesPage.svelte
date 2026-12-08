@@ -535,7 +535,7 @@
   ]);
 
   const calibrationDelta = (m: Model) => m.estimatedMiB ? Math.abs(m.measuredMiB - m.estimatedMiB) / m.estimatedMiB : 0;
-  type MemoryGPU = { device: string; gpu: { name: string }; weightsMiB?: number; kvMiB?: number; computeMiB?: number; draftMiB?: number; visionMiB?: number; otherMiB?: number };
+  type MemoryGPU = { device: string; gpu: { name: string }; weightsMiB?: number; kvMiB?: number; computeMiB?: number; draftMiB?: number; visionMiB?: number; otherMiB?: number; sharedMiB?: number };
   type MemoryPart = { key: string; label: string; value: number };
   const memoryParts = (g: MemoryGPU): MemoryPart[] => [
     { key: 'weights', label: 'Weights', value: g.weightsMiB ?? 0 },
@@ -732,7 +732,25 @@
           </table>
         </details>
       </div>
-    {:else if m.state === 'ready' && m.measuredMiB > 0}
+    {/if}
+    {#if m.hostMemory}
+      <div class="host-memory" aria-label="Measured running process memory">
+        <div class="row between memory-summary">
+          <strong>Running process memory</strong>
+          <span class="muted small">Private {formatMiB(m.hostMemory.privateMiB ?? 0)} · working set {formatMiB(m.hostMemory.workingSetMiB ?? 0)}</span>
+        </div>
+        <div class="row wrap small host-memory-values">
+          <span>Private commit: <strong>{formatMiB(m.hostMemory.privateMiB ?? 0)}</strong></span>
+          <span>Working set: <strong>{formatMiB(m.hostMemory.workingSetMiB ?? 0)}</strong></span>
+          <span>Shared GPU memory: <strong>{formatMiB(m.hostMemory.sharedMiB ?? 0)}</strong></span>
+        </div>
+        {#each m.hostMemory.shared ?? [] as shared, i (shared.gpu.uuid || shared.gpu.pci || `${shared.gpu.name}-${i}`)}
+          {#if (shared.sharedMiB ?? 0) > 0}<div class="memory-host small"><span>{shared.gpu.name} shared</span><strong>{formatMiB(shared.sharedMiB ?? 0)}</strong></div>{/if}
+        {/each}
+        {#if m.hostMemory.sharedGrowing}<p class="warn small">Shared GPU memory is growing while this model runs; Windows may be spilling allocations into system RAM.</p>{/if}
+      </div>
+    {/if}
+    {#if !m.memory && m.state === 'ready' && m.measuredMiB > 0}
       <p class="small calibration" class:warn={calibrationDelta(m) > 0.1}>
         Uses {gib(m.measuredMiB)} GiB (estimate was {gib(m.estimatedMiB)})
       </p>
@@ -758,7 +776,7 @@
     {/each}
     {#if diagOf(m.id)}
       {@const d = diagOf(m.id)!}
-      <div class="diag" role="alert">
+      <div class="diag" class:diag-warning={d.cause === 'shared-memory-spill'} role="alert">
         <p class="diag-title">{d.title}</p>
         <ul>
           {#each d.advice ?? [] as a}<li>{a}</li>{/each}
@@ -845,6 +863,7 @@
   {#if view?.error}<p class="err">{view.error}</p>{/if}
   {#if actionError}<p class="err">{actionError}</p>{/if}
   {#if moveNote}<p class="ok small">{moveNote}</p>{/if}
+  {#if view?.commit?.warning}<p class="warn small commit-warning">{view.commit.warning}. The next load may be refused if its predicted private commit plus margin does not fit.</p>{/if}
 
   {#if pendingPreview}
     <ConfigDiff
@@ -1134,7 +1153,9 @@
   .device-warning { border: 1px solid var(--warn); background: var(--warn-soft); border-radius: var(--r-md); padding: var(--sp-2); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); color: var(--warn); font-size: var(--fs-sm); }
   .device-warning p { overflow-wrap: anywhere; }
   .diag { border: 1px solid color-mix(in srgb, var(--err) 45%, transparent); background: var(--err-soft); border-radius: var(--r-md); padding: var(--sp-2) 10px; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
+  .diag.diag-warning { border-color: var(--warn); background: var(--warn-soft); }
   .diag-title { font-weight: 600; color: var(--err); font-size: var(--fs-md); }
+  .diag-warning .diag-title { color: var(--warn); }
   .diag ul { margin: 0; padding-left: 18px; }
   .diag details summary { cursor: pointer; color: var(--muted); }
   .diag pre { margin: var(--sp-1) 0 0; padding: var(--sp-1) 6px; background: var(--code-bg); border-radius: var(--r-sm); white-space: pre-wrap; word-break: break-all; font-size: var(--fs-xs); }
@@ -1165,6 +1186,9 @@
   .memory-key { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
   .memory-key i { width: 7px; height: 7px; border-radius: 1px; display: inline-block; }
   .memory-host { display: flex; justify-content: space-between; gap: var(--sp-2); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .host-memory { display: grid; gap: 5px; border-top: 1px solid var(--border); padding-top: 6px; }
+  .host-memory-values { gap: 4px 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .commit-warning { margin: 0; padding: 8px 10px; border: 1px solid var(--warn); border-radius: var(--r-md); background: var(--warn-soft); }
   .memory-details summary { cursor: pointer; color: var(--accent); font-size: var(--fs-sm); }
   .memory-details table { display: block; overflow-x: auto; white-space: nowrap; }
 

@@ -1242,7 +1242,15 @@ type PlaceRequest struct {
 	Backend         string `json:"backend"`
 	Ctx             int    `json:"ctx"`
 	CPUExpertLayers int    `json:"cpuExpertLayers"` // MoE expert layers kept in system RAM
+	CPUExperts      bool   `json:"cpuExperts"`      // all MoE experts kept in system RAM
+	MoeCacheMiB     int    `json:"moeCacheMiB"`     // GPU cache for CPU-resident MoE experts
+	LoadMode        string `json:"loadMode"`        // auto | none | mmap | mlock | mmap+mlock | dio
+	LazyMode        string `json:"lazyMode"`        // on | auto | off
+	FitTarget       string `json:"fitTarget"`       // comma-separated MiB margin per device
 	KV              string `json:"kv"`              // f16 | q8_0 | q4_0
+	DraftKV         string `json:"draftKV"`         // draft-model K cache type
+	DraftKVV        string `json:"draftKVV"`        // draft-model V cache type
+	SpecType        string `json:"specType"`        // e.g. draft-mtp
 	FlashAttn       string `json:"flashAttn"`       // on | off | auto
 	ExtraArgs       string `json:"extraArgs"`
 	Preset          string `json:"preset"` // named preset applied after placement flags
@@ -1337,6 +1345,10 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 		issue("error", "CPU expert layers can't be negative")
 		return p
 	}
+	if r.MoeCacheMiB < 0 {
+		issue("error", "MoE cache size can't be negative")
+		return p
+	}
 	for _, gi := range r.GPUs {
 		g, ok := byIdx[gi]
 		if !ok {
@@ -1411,6 +1423,23 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 	}
 
 	extra := strings.TrimSpace(r.ExtraArgs)
+	appendValue := func(flag, value string) {
+		if strings.TrimSpace(value) != "" {
+			extra = strings.TrimSpace(extra + " " + flag + " " + quoteArg(value))
+		}
+	}
+	appendValue("--load-mode", r.LoadMode)
+	appendValue("--lazy-mode", r.LazyMode)
+	appendValue("--fit-target", r.FitTarget)
+	if r.CPUExperts {
+		extra = strings.TrimSpace(extra + " --cpu-moe")
+	}
+	if r.MoeCacheMiB > 0 {
+		appendValue("--moe-cache-mib", fmt.Sprint(r.MoeCacheMiB))
+	}
+	appendValue("--spec-type", r.SpecType)
+	appendValue("--spec-draft-type-k", r.DraftKV)
+	appendValue("--spec-draft-type-v", r.DraftKVV)
 	if r.CPUExpertLayers > 0 {
 		// llama-server's flag is -ncmoe / --n-cpu-moe; "--ncmoe" doesn't exist
 		// and would stop the model from starting.
@@ -1440,6 +1469,9 @@ func (m *ModelsService) Plan(r PlaceRequest) PlacePlan {
 			return p
 		}
 	}
+	// Older llama.cpp builds only understand the deprecated mmap/direct-io
+	// switches. Keep a form or preset's explicit load mode usable there.
+	p.Cmd = lanes.TranslateLoadMode(p.Cmd, bv.Flags)
 	// Packstring-created models emit the load verbosity needed for the memory
 	// breakdown. Existing models are changed only through their preview action.
 	p.Cmd, err = lanes.RewriteLogVerbosity(p.Cmd, 4)
