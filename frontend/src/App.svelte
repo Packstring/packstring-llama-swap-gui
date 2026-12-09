@@ -14,8 +14,8 @@
   import RemoteHostPage from './RemoteHostPage.svelte';
   import CatalogPage from './CatalogPage.svelte';
   import SettingsPage from './SettingsPage.svelte';
-  import { ConfigService, GPUService, InstallerService, RemoteHostsService, UIService } from '../bindings/github.com/packstring/packstring';
-  import type { ConfigRejection, InstallInfo, InstallOptions, SavedHost } from '../bindings/github.com/packstring/packstring/models';
+  import { ConfigService, ExploreService, GPUService, InstallerService, RemoteHostsService, UIService, UpdateService } from '../bindings/github.com/packstring/packstring';
+  import type { ConfigRejection, InstallInfo, InstallOptions, SavedHost, UpdateInfo } from '../bindings/github.com/packstring/packstring/models';
   import { ConfigRejected } from '../bindings/events';
   import { guardSave } from './saveGuardState.svelte';
   import { gib } from './format';
@@ -36,6 +36,8 @@
   let installOptions = $state<InstallOptions>({ desktopShortcut: false, startMenuShortcut: true, startWhenDone: true });
   let installBusy = $state(false);
   let installError = $state('');
+  let updateInfo = $state<UpdateInfo | null>(null);
+  let updatePanel = $state(false);
   const openConfig = () => { tab = 'config'; configMounted = true; };
   // Paired hosts (read-only). '' is this PC; the sidebar's Hosts group shows
   // only when at least one host is paired.
@@ -134,6 +136,28 @@
     }
   }
 
+  async function refreshUpdateInfo() {
+    try {
+      updateInfo = await UpdateService.Info();
+    } catch {
+      /* update checks are deliberately quiet */
+    }
+  }
+
+  async function openUpdateRelease() {
+    if (updateInfo?.releaseUrl) await ExploreService.OpenLink(updateInfo.releaseUrl);
+  }
+
+  async function dismissUpdate() {
+    try {
+      await UpdateService.Dismiss();
+      updatePanel = false;
+      await refreshUpdateInfo();
+    } catch {
+      /* keep the offer visible when saving the dismissal failed */
+    }
+  }
+
   async function dismissInstallSetup() {
     installBusy = true;
     installError = '';
@@ -196,8 +220,10 @@
     // settings.json wins over the cached copy
     UIService.Theme().then((t) => { theme = t as ThemePref; setThemePref(t); }).catch(() => {});
     refreshInstallInfo();
+    refreshUpdateInfo();
     refreshHosts();
     const hostTimer = setInterval(refreshHosts, 15000);
+    const updateTimer = setInterval(refreshUpdateInfo, 5000);
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomBy(1); }
@@ -214,6 +240,7 @@
     return () => {
       off();
       clearInterval(hostTimer);
+      clearInterval(updateTimer);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('wheel', onWheel);
     };
@@ -311,6 +338,25 @@
     {/if}
   </nav>
   <div class="sidebar-foot">
+    {#if updateInfo?.available}
+      {#if updatePanel}
+        <div class="update-panel" role="dialog" aria-label="Packstring update">
+          <strong>Packstring {updateInfo.version} is available</strong>
+          {#if updateInfo.command}
+            <span class="muted small">Update with <code>{updateInfo.command}</code>.</span>
+          {:else}
+            <span class="muted small">Download the new version from the release page.</span>
+          {/if}
+          <div class="update-actions">
+            <button class="link small" onclick={openUpdateRelease}>Release notes</button>
+            <button class="link small" onclick={dismissUpdate}>Dismiss for this version</button>
+          </div>
+        </div>
+      {/if}
+      <button class="update-badge" aria-expanded={updatePanel} onclick={() => (updatePanel = !updatePanel)} title="A new Packstring release is available">
+        <span class="update-dot" aria-hidden="true"></span><span class="nav-text">Update available</span>
+      </button>
+    {/if}
     <div class="seg theme" role="group" aria-label="Appearance">
       {#each themes as t (t.value)}
         <button class:on={theme === t.value} aria-pressed={theme === t.value} title={t.label} aria-label={t.label} onclick={() => chooseTheme(t.value)}>
@@ -465,6 +511,11 @@
   .nav-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hosts { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
   .sidebar-foot { display: grid; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+  .update-panel { display: grid; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--accent); border-radius: var(--r-md); background: var(--accent-soft); font-size: var(--fs-sm); }
+  .update-panel code { color: var(--text); overflow-wrap: anywhere; }
+  .update-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+  .update-badge { display: flex; align-items: center; gap: var(--sp-2); width: 100%; border: 1px solid var(--accent); border-radius: var(--r-md); padding: 5px var(--sp-2); background: var(--accent-soft); color: var(--accent); text-align: left; font-size: var(--fs-sm); }
+  .update-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .seg { display: flex; align-items: center; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
   .seg button { flex: 1; display: grid; place-items: center; border: none; border-radius: 0; padding: 3px 6px; background: none; color: var(--muted); font-size: var(--fs-sm); }
   .seg button + button { border-left: 1px solid var(--border); }
@@ -479,6 +530,7 @@
     .sidebar { padding: var(--sp-3) 6px; }
     .brand { justify-content: center; padding: var(--sp-1) 0 var(--sp-4); }
     .brand-name, .badge.preview, .nav-text { display: none; }
+    .update-badge { justify-content: center; padding: 7px 0; }
     .nav-label { height: 1px; padding: 0; margin: 2px 6px 4px; overflow: hidden; color: transparent; background: var(--border); }
     .nav-item { justify-content: center; padding: 7px 0; }
     .seg { flex-direction: column; }

@@ -28,8 +28,8 @@ This program will not transfer any information to other networked systems unless
 
 In detail:
 
-- Packstring has no telemetry, analytics, crash reporting or automatic update check.
-- It contacts GitHub's releases API and downloads from `github.com` for llama-swap only when you ask Packstring to check, install or update llama-swap. It contacts GitHub for llama.cpp only when you open that builds panel or start a download, and Hugging Face only when you search for, inspect or download a model. Those services' own privacy policies apply: [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement), [Hugging Face](https://huggingface.co/privacy).
+- Packstring has no telemetry, analytics or crash reporting. The Packstring release check is off by default; when you opt in, it runs at most once a day, reads only the public latest-release record, and sends no user data.
+- It contacts GitHub's releases API and downloads from `github.com` for llama-swap only when you ask Packstring to check, install or update llama-swap. It contacts GitHub for llama.cpp only when you open that builds panel or start a download, and for the Packstring release check only if you opt in. It contacts Hugging Face only when you search for, inspect or download a model. Those services' own privacy policies apply: [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement), [Hugging Face](https://huggingface.co/privacy).
 - A Hugging Face token, if you add one, is stored encrypted with Windows DPAPI for your Windows account and is sent only to Hugging Face.
 - LAN sharing and remote hosts are off until you turn them on. When on, Packstring serves or contacts only the machines you configure.
 - Packstring changes system settings (a Windows service, a firewall rule, shortcuts) only when you ask, and can remove each of them again from Settings. The README's [Uninstall](README.md#uninstall) section lists every folder it writes to.

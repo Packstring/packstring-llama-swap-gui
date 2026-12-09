@@ -432,6 +432,7 @@ func (s *SupervisorService) SaveSettings(set Settings) error {
 		}
 		if _, err := s.settings.update(func(cur *Settings) {
 			cur.LlamaSwapPath, cur.ConfigPath, cur.Listen, cur.AutoStart, cur.RestoreLastModels = set.LlamaSwapPath, set.ConfigPath, set.Listen, set.AutoStart, set.RestoreLastModels
+			cur.UpdateCheckEnabled = set.UpdateCheckEnabled
 			cur.ElectricityPricePerKWh, cur.ElectricityCurrency = set.ElectricityPricePerKWh, set.ElectricityCurrency
 			if set.RAMHeadroomMiB > 0 {
 				cur.RAMHeadroomMiB = set.RAMHeadroomMiB
@@ -460,6 +461,7 @@ func (s *SupervisorService) SaveSettings(set Settings) error {
 	}
 	_, err := s.settings.update(func(cur *Settings) {
 		cur.LlamaSwapPath, cur.ConfigPath, cur.Listen, cur.AutoStart, cur.RestoreLastModels = set.LlamaSwapPath, set.ConfigPath, set.Listen, set.AutoStart, set.RestoreLastModels
+		cur.UpdateCheckEnabled = set.UpdateCheckEnabled
 		cur.ShowHistoryBodies = set.ShowHistoryBodies
 		cur.ElectricityPricePerKWh, cur.ElectricityCurrency = set.ElectricityPricePerKWh, set.ElectricityCurrency
 		if set.RAMHeadroomMiB > 0 {

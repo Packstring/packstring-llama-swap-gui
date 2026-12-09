@@ -98,26 +98,18 @@ func SwapFile(stage, target string) error {
 	if _, err := os.Stat(stage); err != nil {
 		return fmt.Errorf("staged llama-swap: %w", err)
 	}
+	// os.Rename replaces an existing .bak (MoveFileEx with
+	// MOVEFILE_REPLACE_EXISTING on Windows). If the second rename fails, the
+	// caller's Restore hook puts the backup back.
 	backup := target + ".bak"
-	if err := os.Remove(backup); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	hadTarget := false
 	if _, err := os.Stat(target); err == nil {
-		hadTarget = true
 		if err := os.Rename(target, backup); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(stage, target); err != nil {
-		if hadTarget {
-			_ = os.Rename(backup, target)
-		}
-		return err
-	}
-	return nil
+	return os.Rename(stage, target)
 }
 
 // RestoreBackup puts target.bak back at target. The caller must have obtained
@@ -126,9 +118,6 @@ func RestoreBackup(target string) error {
 	backup := target + ".bak"
 	if _, err := os.Stat(backup); err != nil {
 		return errors.New("no llama-swap backup is available")
-	}
-	if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 	return os.Rename(backup, target)
 }

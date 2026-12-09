@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Clipboard, Events } from '@wailsio/runtime';
-  import { ExploreService, InstallerService, LANService, SupervisorService, UIService } from '../bindings/github.com/packstring/packstring';
-  import type { FirewallInfo, InstallInfo, LANInterface, LANKeyInfo, LANStatus, LlamaSwapInfo, LlamaSwapReleaseView, Settings, SupervisorInfo } from '../bindings/github.com/packstring/packstring/models';
+  import { ExploreService, InstallerService, LANService, SupervisorService, UIService, UpdateService } from '../bindings/github.com/packstring/packstring';
+  import type { FirewallInfo, InstallInfo, LANInterface, LANKeyInfo, LANStatus, LlamaSwapInfo, LlamaSwapReleaseView, Settings, SupervisorInfo, UpdateInfo } from '../bindings/github.com/packstring/packstring/models';
   import { SupervisorStatus } from '../bindings/events';
 
   // installInfo is App's copy; onInstallChange asks App to reload it after a change here.
@@ -29,6 +29,8 @@
   let llamaBusy = $state(false);
   let llamaError = $state('');
   let llamaNotice = $state('');
+  let updateInfo = $state<UpdateInfo | null>(null);
+  let updateBusy = $state(false);
 
   const serviceInstalled = $derived(info?.serviceInstalled ?? false);
   const versionLabel = (value: string) => value && /^v/i.test(value) ? value : `v${value}`;
@@ -41,13 +43,16 @@
     });
     UIService.Version().then((v) => (version = v));
     SupervisorService.LlamaSwapInfo().then((v) => { llamaInfo = v; llamaRelease = v?.latest ?? null; }).catch((e) => (llamaError = String(e)));
+    refreshUpdateInfo();
     const off = Events.On(SupervisorStatus, (e) => (info = e.data));
     const t = setInterval(() => {
       if (active) refreshQueue();
     }, 1500);
+    const updateTimer = setInterval(refreshUpdateInfo, 5000);
     return () => {
       off();
       clearInterval(t);
+      clearInterval(updateTimer);
       window.clearTimeout(copyTimeout);
     };
   });
@@ -102,8 +107,41 @@
     if (!actionError) {
       await refreshLAN();
       generatedKey = '';
+      try { updateInfo = await UpdateService.Info(); } catch { /* keep the settings save successful */ }
     }
   }
+
+  async function checkForUpdate() {
+    updateBusy = true;
+    try {
+      updateInfo = await UpdateService.CheckNow();
+    } catch {
+      /* release checks never turn network failures into Settings errors */
+    } finally {
+      updateBusy = false;
+    }
+  }
+
+  // Saved on its own: the toggle sits outside the card whose Save button
+  // applies llama-swap changes.
+  async function toggleUpdateCheck() {
+    if (!settings) return;
+    updateBusy = true;
+    try {
+      updateInfo = await UpdateService.SetEnabled(settings.updateCheckEnabled);
+    } catch (e) {
+      settings.updateCheckEnabled = !settings.updateCheckEnabled;
+      actionError = String(e);
+    } finally {
+      updateBusy = false;
+    }
+  }
+
+  async function refreshUpdateInfo() {
+    try { updateInfo = await UpdateService.Info(); } catch { /* keep the last status */ }
+  }
+
+  const checkedText = (value: string) => value ? new Date(value).toLocaleString() : 'Not checked yet';
 
   async function installService() {
     await run(SupervisorService.InstallService);
@@ -135,11 +173,11 @@
     await llamaAction(async () => { llamaRelease = await SupervisorService.CheckLlamaSwap(); });
   }
 
-  const installLlamaSwap = () => llamaAction(SupervisorService.LlamaSwapInstall);
-  const updateLlamaSwap = () => llamaAction(SupervisorService.LlamaSwapUpdate);
+  const installLlamaSwap = () => llamaAction(() => SupervisorService.LlamaSwapInstall());
+  const updateLlamaSwap = () => llamaAction(() => SupervisorService.LlamaSwapUpdate());
   async function rollbackLlamaSwap() {
     if (!window.confirm('Roll back llama-swap to the last installed backup? Packstring will stop and restart it.')) return;
-    await llamaAction(SupervisorService.LlamaSwapRollback);
+    await llamaAction(() => SupervisorService.LlamaSwapRollback());
   }
 
   async function openLlamaSwapRelease() {
@@ -445,6 +483,21 @@
   {#if llamaNotice}<p class="ok small">{llamaNotice}</p>{/if}
 </section>
 
+<section class="card update-card">
+  <div class="card-head">
+    <div>
+      <h2>Packstring updates</h2>
+      <p>Check the public GitHub release record for a newer Packstring version. This is off by default.</p>
+    </div>
+    {#if settings}<label class="check"><input type="checkbox" bind:checked={settings.updateCheckEnabled} onchange={toggleUpdateCheck} disabled={updateBusy} /> Check for new releases</label>{/if}
+  </div>
+  <div class="inline-action">
+    <span class="muted small">Last checked: {checkedText(updateInfo?.lastCheckedAt ?? '')}</span>
+    <button disabled={updateBusy} onclick={checkForUpdate}>{updateBusy ? 'Checking…' : 'Check now'}</button>
+  </div>
+  {#if updateInfo?.available}<p class="small ok">Packstring {updateInfo.version} is available. See the update badge in the sidebar.</p>{/if}
+</section>
+
 <section class="card share-card">
   <div class="card-head">
     <div>
@@ -601,7 +654,7 @@
 </section>
 
 <style>
-  .settings-card, .share-card, .installation-card, .about-card { display: grid; gap: var(--sp-3); }
+  .settings-card, .update-card, .share-card, .installation-card, .about-card { display: grid; gap: var(--sp-3); }
   .update-summary { display: flex; gap: var(--sp-5); flex-wrap: wrap; align-items: end; }
   .update-summary > div { display: grid; gap: var(--sp-1); }
   .update-summary p { margin: 0; }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/packstring/packstring/internal/gpu"
 	"github.com/packstring/packstring/internal/hostmem"
@@ -100,8 +101,12 @@ type Settings struct {
 	InstallDismissed bool `json:"installDismissed"`
 	// UpdateDismissedVersion silences the update offer for one running
 	// version only, so the next release asks again.
-	UpdateDismissedVersion string   `json:"updateDismissedVersion,omitempty"`
-	CreatedShortcuts       []string `json:"createdShortcuts,omitempty"`
+	UpdateDismissedVersion string `json:"updateDismissedVersion,omitempty"`
+	// Update checks are deliberately separate from the installer offer above.
+	UpdateCheckEnabled          bool       `json:"updateCheckEnabled"`
+	UpdateLastCheckedAt         *time.Time `json:"updateLastCheckedAt,omitempty"`
+	UpdateCheckDismissedVersion string     `json:"updateCheckDismissedVersion,omitempty"`
+	CreatedShortcuts            []string   `json:"createdShortcuts,omitempty"`
 }
 
 // GPUPreference is the user's per-adapter placement policy.

@@ -58,6 +58,23 @@ func TestDefaultSettingsRestoreLastModels(t *testing.T) {
 	}
 }
 
+func TestUpdateCheckSettingDefaultsOffAndPersists(t *testing.T) {
+	if defaultSettings().UpdateCheckEnabled {
+		t.Fatal("release checks should be off by default")
+	}
+	st := &settingsStore{path: filepath.Join(t.TempDir(), "settings.json"), s: defaultSettings()}
+	if _, err := st.update(func(s *Settings) { s.UpdateCheckEnabled = true }); err != nil {
+		t.Fatal(err)
+	}
+	again := &settingsStore{path: st.path}
+	if err := again.load(); err != nil {
+		t.Fatal(err)
+	}
+	if !again.get().UpdateCheckEnabled {
+		t.Fatal("enabled release check was not persisted")
+	}
+}
+
 func TestGamingSettingsPersistModelList(t *testing.T) {
 	st := &settingsStore{path: filepath.Join(t.TempDir(), "settings.json"), s: defaultSettings()}
 	if _, err := st.update(func(s *Settings) { s.GamingMode = true; s.GamingModels = []string{"chat", "coder"} }); err != nil {
