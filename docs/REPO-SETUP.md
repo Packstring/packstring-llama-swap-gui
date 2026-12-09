@@ -46,7 +46,7 @@ The order matters: some steps unlock later ones. For the reasoning behind each c
 - [x] The exe's file properties carry the release version (they said 0.1.0 up to v0.1.34; v0.1.35 is the first with the real version); SignPath checks product name and version.
 - [ ] Apply to **SignPath Foundation** at <https://signpath.org/apply>. The maintainer submits the form and accepts the terms.
 - [ ] Once approved: add the signing step to `release.yml` (build → submit `packstring.exe` → manual approval → zip → attest) and `signtool verify /pa`, then update `CODE_SIGNING.md` and the release-notes header.
-- [x] First winget submission: 0.1.34 (opened as 0.1.33, moved to 0.1.34 before review), from `internal/cmd/package-manifests` (2026-12-04; see [MAINTAINING.md](MAINTAINING.md#publishing-to-winget-and-scoop)).
+- [x] First winget submission: 0.1.36 (opened as 0.1.33, moved to 0.1.34 and then 0.1.36 before review), from `internal/cmd/package-manifests` (2026-12-04; see [MAINTAINING.md](MAINTAINING.md#publishing-to-winget-and-scoop)).
 - [ ] Automate later winget updates on each published release, for example with `wingetcreate update` or the Komac action.
 
 ## Seed issues for contributors (from the spec)
