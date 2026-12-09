@@ -125,10 +125,17 @@ func TestLlamaSwapCompatibility(t *testing.T) {
 
 	settings := &settingsStore{path: filepath.Join(work, "settings.json"), s: Settings{LlamaSwapPath: bin, ConfigPath: configPath, Listen: listen, RestoreLastModels: true}}
 	useTestOplog(t, filepath.Join(work, "logs"))
-	sup := NewSupervisorService(settings)
+	sup := newLocalSupervisor(settings)
 	lanesSvc := NewLanesService(sup, nil)
 	cfgSvc := NewConfigService(sup)
 	cfgSvc.lanes = lanesSvc
+	t.Cleanup(func() {
+		cfgSvc.rejectMu.Lock()
+		if cfgSvc.rejectCancel != nil {
+			cfgSvc.rejectCancel()
+		}
+		cfgSvc.rejectMu.Unlock()
+	})
 	perfSvc := NewPerfService(sup)
 	logSvc := NewLogService(oplog, sup)
 	logSvc.onModelLine = func(model, line string, at time.Time) {
@@ -307,7 +314,7 @@ func runRealCPU(t *testing.T, work, server, gguf string) {
 		t.Fatal(err)
 	}
 	settings := &settingsStore{path: filepath.Join(work, "real-settings.json"), s: Settings{LlamaSwapPath: os.Getenv("PACKSTRING_LLAMASWAP_BIN"), ConfigPath: configPath, Listen: "127.0.0.1:18279"}}
-	sup := NewSupervisorService(settings)
+	sup := newLocalSupervisor(settings)
 	useTestOplog(t, filepath.Join(work, "real-logs"))
 	lanesSvc, perfSvc := NewLanesService(sup, nil), NewPerfService(sup)
 	logSvc := NewLogService(oplog, sup)
@@ -370,6 +377,19 @@ func waitHTTP(t *testing.T, endpoint string, timeout time.Duration) {
 		return resp.StatusCode == http.StatusOK
 	})
 }
+
+// newLocalSupervisor never drives an installed Windows service.
+// NewSupervisorService sends every command to the PackstringLlamaSwap service
+// when it is installed, which would stop and restart the user's real
+// llama-swap instead of the binary under test.
+func newLocalSupervisor(settings *settingsStore) *SupervisorService {
+	sup := NewSupervisorService(settings)
+	sup.remote = nil
+	sup.serviceInstalled = false
+	sup.serviceError = ""
+	return sup
+}
+
 func waitRunning(t *testing.T, sup *SupervisorService, id, want string, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)

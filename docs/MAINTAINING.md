@@ -118,7 +118,7 @@ Config import follows the same rule: it reads the selected source, reports schem
 
 ## llama-swap compatibility test
 
-The opt-in `llamaswap_integration` test starts the supplied binary on loopback, builds its fake upstream helper into `.gotmp`, and drives Packstring's real supervisor, lanes, logs, history, performance, config-preview, and swap-client code. It uses ports 18277 for v277 and 18279 for v279. It never talks to a llama-swap you already run, as long as that one doesn't use those ports.
+The opt-in `llamaswap_integration` test starts the supplied binary on loopback, builds its fake upstream helper into `.gotmp`, and drives Packstring's real supervisor, lanes, logs, history, performance, config-preview, and swap-client code. It uses ports 18277 for v277 and 18279 for v279. It never talks to a llama-swap you already run, as long as that one doesn't use those ports, and it always uses a local supervisor, even when the Packstring Windows service is installed.
 
 Run the fake-upstream suite against both supported versions from the repository root:
 
@@ -132,7 +132,16 @@ PACKSTRING_LLAMASWAP_BIN=/path/to/llama-swap-v279/llama-swap \
   go test -tags 'llamaswap_integration purego' -run TestLlamaSwapCompatibility -count=1 -v .
 ```
 
-To run the optional real CPU check, add `PACKSTRING_LLAMA_SERVER` and `PACKSTRING_TEST_GGUF` to the v279 command. The test itself supplies `--device none -ngl 0 --ctx-size 2048 --parallel 1 -t 6`, limits requests to two output tokens, and checks performance plus `-lv 4` memory parsing. Keep the test opt-in: normal tests and CI do not need a llama-swap binary or a 7 GB model. After a run, verify that no test process remains with `pgrep -af llama-`; only the user's service processes may remain.
+On Windows, in PowerShell (use the `llama-swap.exe` from each release's `windows_amd64` zip):
+
+```powershell
+New-Item -ItemType Directory -Force .gotmp	mp, .gocache | Out-Null
+$env:CGO_ENABLED = '0'; $env:GOTMPDIR = "$PWD\.gotmp	mp"; $env:TMP = "$PWD\.gotmp	mp"; $env:GOCACHE = "$PWD\.gocache"
+$env:PACKSTRING_LLAMASWAP_BIN = 'C:\path	o\llama-swap-v279\llama-swap.exe'
+go test -tags 'llamaswap_integration purego' -run TestLlamaSwapCompatibility -count=1 -v .
+```
+
+To run the optional real CPU check, add `PACKSTRING_LLAMA_SERVER` and `PACKSTRING_TEST_GGUF` to the v279 command. The test itself supplies `--device none -ngl 0 --ctx-size 2048 --parallel 1 -t 6`, limits requests to two output tokens, and checks performance plus `-lv 4` memory parsing. Keep the test opt-in: normal tests and CI do not need a llama-swap binary or a 7 GB model. After a run, verify that no test process remains with `pgrep -af llama-` (on Windows, `Get-Process llama-swap, fake-upstream`); only the user's service processes may remain.
 
 ## Repo metadata
 
