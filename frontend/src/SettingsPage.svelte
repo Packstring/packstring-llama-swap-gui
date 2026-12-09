@@ -4,7 +4,6 @@
   import { ExploreService, InstallerService, LANService, SupervisorService, UIService } from '../bindings/github.com/packstring/packstring';
   import type { FirewallInfo, InstallInfo, LANInterface, LANKeyInfo, LANStatus, Settings, SupervisorInfo } from '../bindings/github.com/packstring/packstring/models';
   import { SupervisorStatus } from '../bindings/events';
-  import { setThemePref, themePref, type ThemePref } from './theme';
 
   // installInfo is App's copy; onInstallChange asks App to reload it after a change here.
   let { installInfo = null, onInstallChange, active = false }: { installInfo?: InstallInfo | null; onInstallChange?: () => Promise<void> | void; active?: boolean } = $props();
@@ -25,13 +24,6 @@
   let lanNotice = $state(''); // e.g. sharing turned off by revoking the last key
   let version = $state('dev');
   let installError = $state('');
-  let theme = $state<ThemePref>(themePref());
-  let themeError = $state('');
-  const themeOptions: { value: ThemePref; label: string }[] = [
-    { value: 'system', label: 'System' },
-    { value: 'light', label: 'Light' },
-    { value: 'dark', label: 'Dark' },
-  ];
 
   const serviceInstalled = $derived(info?.serviceInstalled ?? false);
   const versionLabel = (value: string) => value && /^v/i.test(value) ? value : `v${value}`;
@@ -43,7 +35,6 @@
       refreshLAN();
     });
     UIService.Version().then((v) => (version = v));
-    UIService.Theme().then((t) => (theme = t as ThemePref)).catch(() => {});
     const off = Events.On(SupervisorStatus, (e) => (info = e.data));
     const t = setInterval(() => {
       if (active) refreshQueue();
@@ -304,18 +295,6 @@
   const addFirewallRule = () => firewallAction(() => LANService.AddFirewallRule());
   const removeFirewallRule = () => firewallAction(() => LANService.RemoveFirewallRule());
 
-  // Apply at once, then save; on a save error the choice still holds until restart.
-  async function chooseTheme(value: ThemePref) {
-    theme = value;
-    setThemePref(value);
-    themeError = '';
-    try {
-      await UIService.SetTheme(value);
-    } catch (e) {
-      themeError = `Couldn't save the appearance: ${e}`;
-    }
-  }
-
   async function openReleases() {
     await ExploreService.OpenLink('https://github.com/Packstring/packstring-llama-swap-gui/releases');
   }
@@ -513,24 +492,6 @@
   {/if}
 </section>
 
-<section class="card appearance-card">
-  <div class="card-head">
-    <div>
-      <h2>Appearance</h2>
-      <p>System follows the Windows app colour mode.</p>
-    </div>
-  </div>
-  <div class="segmented" role="radiogroup" aria-label="Appearance">
-    {#each themeOptions as option (option.value)}
-      <label class:selected={theme === option.value}>
-        <input type="radio" name="theme" value={option.value} checked={theme === option.value} onchange={() => chooseTheme(option.value)} />
-        {option.label}
-      </label>
-    {/each}
-  </div>
-  {#if themeError}<span class="err small" role="alert">{themeError}</span>{/if}
-</section>
-
 <section class="card installation-card">
   <div class="card-head">
     <div>
@@ -566,14 +527,7 @@
 </section>
 
 <style>
-  .settings-card, .share-card, .appearance-card, .installation-card, .about-card { display: grid; gap: var(--sp-3); }
-  .segmented { display: inline-flex; justify-self: start; border: 1px solid var(--border-strong); border-radius: var(--r-md); overflow: hidden; }
-  .segmented label { position: relative; padding: 5px var(--sp-4); color: var(--muted); cursor: pointer; }
-  .segmented label + label { border-left: 1px solid var(--border-strong); }
-  .segmented label:hover { background: var(--surface-2); color: var(--text); }
-  .segmented label.selected { background: var(--accent-soft); color: var(--accent); }
-  .segmented label:has(input:focus-visible) { box-shadow: var(--focus); z-index: 1; }
-  .segmented input { position: absolute; opacity: 0; pointer-events: none; }
+  .settings-card, .share-card, .installation-card, .about-card { display: grid; gap: var(--sp-3); }
   .settings-grid, .lan-grid { display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-3); }
   .settings-grid label, .lan-grid label { display: grid; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
   .settings-grid .wide { grid-column: 1 / -1; }

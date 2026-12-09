@@ -45,7 +45,7 @@ Packstring does not replace llama-swap. It is not a chat app. Use a client such 
 - Exposes only OpenAI-compatible inference routes through its optional keyed LAN gateway. It never exposes llama-swap's management API.
 - Tracks body-free daily requests and reported tokens per LAN key and model, with optional daily-token, per-minute-request, and concurrent-request limits.
 - Pairs with Linux hosts running `packstring-agent`: see their GPUs and models, browse one model catalogue across hosts, and load, unload or swap models remotely.
-- Has a light and a dark theme. **Settings → Appearance** follows Windows (System) or fixes Light or Dark; the title bar and config editor switch with the page.
+- Has a light and a dark theme. The buttons above the text size at the bottom of the sidebar follow Windows (System) or fix Light or Dark; the title bar and config editor switch with the page.
 - Includes an Explore page for Hugging Face GGUF models, with fit estimates and the model-card licence when Hugging Face provides one.
 
 ## Screenshots
