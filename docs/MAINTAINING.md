@@ -135,9 +135,9 @@ PACKSTRING_LLAMASWAP_BIN=/path/to/llama-swap-v279/llama-swap \
 On Windows, in PowerShell (use the `llama-swap.exe` from each release's `windows_amd64` zip):
 
 ```powershell
-New-Item -ItemType Directory -Force .gotmp	mp, .gocache | Out-Null
-$env:CGO_ENABLED = '0'; $env:GOTMPDIR = "$PWD\.gotmp	mp"; $env:TMP = "$PWD\.gotmp	mp"; $env:GOCACHE = "$PWD\.gocache"
-$env:PACKSTRING_LLAMASWAP_BIN = 'C:\path	o\llama-swap-v279\llama-swap.exe'
+New-Item -ItemType Directory -Force .gotmp\tmp, .gocache | Out-Null
+$env:CGO_ENABLED = '0'; $env:GOTMPDIR = "$PWD\.gotmp\tmp"; $env:TMP = "$PWD\.gotmp\tmp"; $env:GOCACHE = "$PWD\.gocache"
+$env:PACKSTRING_LLAMASWAP_BIN = 'C:\path\to\llama-swap-v279\llama-swap.exe'
 go test -tags 'llamaswap_integration purego' -run TestLlamaSwapCompatibility -count=1 -v .
 ```
 
