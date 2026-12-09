@@ -47,6 +47,7 @@ Packstring does not replace llama-swap. It is not a chat app. Use a client such 
 - Pairs with Linux hosts running `packstring-agent`: see their GPUs and models, browse one model catalogue across hosts, and load, unload or swap models remotely.
 - Has a light and a dark theme. The buttons above the text size at the bottom of the sidebar follow Windows (System) or fix Light or Dark; the title bar and config editor switch with the page.
 - Includes an Explore page for Hugging Face GGUF models, with fit estimates and the model-card licence when Hugging Face provides one.
+- Optionally checks once a day for new Packstring releases; it is off by default and never installs updates.
 
 ## Screenshots
 
