@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { monaco, CONFIG_URI, prefersDark } from './editor/monaco';
+  import { onThemeChange } from './theme';
 
   let {
     original,
@@ -30,9 +31,9 @@
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const originalModel = monaco.editor.createModel(original, 'yaml', monaco.Uri.parse(`${CONFIG_URI}?original-${id}`));
     const modifiedModel = monaco.editor.createModel(modified, 'yaml', monaco.Uri.parse(`${CONFIG_URI}?modified-${id}`));
-    const styles = getComputedStyle(host);
-    const token = (name: string) => styles.getPropertyValue(name).trim();
-    monaco.editor.defineTheme('packstring-config-diff', {
+    // Re-read the tokens on every call: they change with the appearance.
+    const token = (name: string) => getComputedStyle(host).getPropertyValue(name).trim();
+    const defineTheme = () => monaco.editor.defineTheme('packstring-config-diff', {
       base: prefersDark() ? 'vs-dark' : 'vs',
       inherit: true,
       rules: [],
@@ -49,6 +50,7 @@
         'diffEditorGutter.removedLineBackground': token('--err'),
       },
     });
+    defineTheme();
     const editor = monaco.editor.createDiffEditor(host, {
       automaticLayout: true,
       theme: 'packstring-config-diff',
@@ -62,7 +64,14 @@
       fontSize: 12,
     });
     editor.setModel({ original: originalModel, modified: modifiedModel });
+    // Monaco has one global theme: take it back after the config editor's
+    // own handler switches it.
+    const offTheme = onThemeChange(() => {
+      defineTheme();
+      monaco.editor.setTheme('packstring-config-diff');
+    });
     return () => {
+      offTheme();
       editor.dispose();
       originalModel.dispose();
       modifiedModel.dispose();

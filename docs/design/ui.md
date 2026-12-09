@@ -29,8 +29,15 @@ at start; `#settings` opens Settings; `#host:<id>` opens a paired host (`#host:w
 - Colours come from the app icon: a blue accent (`#2f6fde` light,
   `#5b93f5` dark) on neutral greys, with the gold string colour kept for the
   brand mark only.
-- Light and dark themes follow Windows (`prefers-color-scheme`). Every colour
-  is a token, so a page that uses tokens gets both themes for free.
+- Light and dark themes: **Settings → Appearance** offers System (follow
+  Windows' app colour mode), Light or Dark, saved as `theme` in
+  `settings.json`. [`theme.ts`](../../frontend/src/theme.ts) sets
+  `<html data-theme="light|dark">`, and `app.css` keys the dark tokens off
+  it, so pages never query `prefers-color-scheme` themselves. Every colour is
+  a token, so a page that uses tokens gets both themes for free. Code that
+  can't use tokens (Monaco, canvas) reads `isDark()` and listens with
+  `onThemeChange()`. Go fixes the window title bar to match and follows
+  Windows itself in System mode.
 
 ## Tokens
 

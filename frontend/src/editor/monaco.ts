@@ -38,6 +38,4 @@ export function setupMonaco(schemaJSON: string) {
   });
 }
 
-export function prefersDark() {
-  return window.matchMedia('(prefers-color-scheme: dark)').matches;
-}
+export { isDark as prefersDark } from '../theme';

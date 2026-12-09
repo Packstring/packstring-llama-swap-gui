@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { setThemePref } from './theme';
   import { Events } from '@wailsio/runtime';
   import LlamaSwapPanel from './LlamaSwapPanel.svelte';
   import ConfigPage from './ConfigPage.svelte';
@@ -174,6 +175,7 @@
       rollbackError = '';
     });
     UIService.Zoom().then((z) => (zoom = z)).catch(() => {});
+    UIService.Theme().then(setThemePref).catch(() => {}); // settings.json wins over the cached copy
     refreshInstallInfo();
     refreshHosts();
     const hostTimer = setInterval(refreshHosts, 15000);

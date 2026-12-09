@@ -52,6 +52,9 @@ type Settings struct {
 	// Zoom is the text/UI size, 1 = 100 %. 0 means 100 %.
 	Zoom float64 `json:"zoom"`
 
+	// Theme is the appearance: "light", "dark", or "" to follow Windows.
+	Theme string `json:"theme,omitempty"`
+
 	// ShowHistoryBodies is deliberately off by default because captures contain
 	// the user's prompts and model responses.
 	ShowHistoryBodies bool `json:"showHistoryBodies"`
