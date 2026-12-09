@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/packstring/packstring/internal/llamaswap"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 	"gopkg.in/yaml.v3"
@@ -28,7 +29,7 @@ const SchemaVersion = "v279"
 // MinLlamaSwapVersion is the oldest llama-swap Packstring has tested against.
 // Older releases get a warning; newer schema versions don't raise it, because
 // Packstring only writes config fields that v274 already understands.
-const MinLlamaSwapVersion = "v274"
+const MinLlamaSwapVersion = llamaswap.MinSupportedVersion
 
 //go:embed schema/config-schema.json
 var schemaJSON []byte

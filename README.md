@@ -40,6 +40,7 @@ Packstring does not replace llama-swap. It is not a chat app. Use a client such 
 - Saves workload profiles and switches between them by hand or on a schedule.
 - Works with newer llama-swap features when they're available: shows llama-swap peers in the model catalogue, suggests `fit` and `spillover` selectors through the config preview, and shows llama-swap's own GPU readings. Each feature says which llama-swap version it needs.
 - Runs llama-swap in the desktop app or as the optional `PackstringLlamaSwap` Windows service.
+- Checks the official `mostlygeek/llama-swap` releases when you ask, previews the installed → newest version and upstream release notes, then downloads and SHA-256-verifies the Windows x64 zip only when you click Install or Update. Updates keep `llama-swap.exe.bak`, and a confirmed Roll back action restores it; the manual route remains supported if you prefer to manage the executable yourself.
 - Keeps logs and request history, diagnoses model failures, and previews config changes before saving.
 - Imports an existing hand-written `config.yaml` through the same preview and diff, preserves raw llama-swap features, and lets you adopt only the `llama-server` models Packstring can parse safely.
 - Exposes only OpenAI-compatible inference routes through its optional keyed LAN gateway. It never exposes llama-swap's management API.
@@ -84,7 +85,9 @@ Packstring does not promise that a particular driver, runtime, llama.cpp build, 
 
 ## Download and install
 
-Download the Windows zip from [Releases](https://github.com/Packstring/packstring-llama-swap-gui/releases). There is no installer yet. You also need a compatible [llama-swap release](https://github.com/mostlygeek/llama-swap/releases).
+Download the Windows zip from [Releases](https://github.com/Packstring/packstring-llama-swap-gui/releases). There is no installer yet. On first run, open **Settings → Install and update llama-swap**, check the official release metadata, review the installed → newest version and upstream release notes, and click **Install**. Packstring downloads only after that click, verifies the checksum manifest, and extracts only `llama-swap.exe` into `%LOCALAPPDATA%\Packstring\llama-swap\`.
+
+Updates are also manual: review the same preview, click **Update**, and Packstring stops llama-swap, keeps the previous executable as `llama-swap.exe.bak`, swaps in the verified file, checks `/v1/models` and the reported version, and starts it again. If the update fails, it restores the backup automatically. The **Roll back** button restores the last backup after confirmation. You can still download and manage a [llama-swap release manually](https://github.com/mostlygeek/llama-swap/releases) and set its executable path in Settings. If winget or Scoop installed llama-swap, Packstring leaves updates to that package manager.
 
 Or install it with [Scoop](https://scoop.sh), which checks the download's SHA-256 and adds a Start menu shortcut:
 

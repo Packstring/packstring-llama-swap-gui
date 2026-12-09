@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { Clipboard, Events } from '@wailsio/runtime';
   import { ExploreService, InstallerService, LANService, SupervisorService, UIService } from '../bindings/github.com/packstring/packstring';
-  import type { FirewallInfo, InstallInfo, LANInterface, LANKeyInfo, LANStatus, Settings, SupervisorInfo } from '../bindings/github.com/packstring/packstring/models';
+  import type { FirewallInfo, InstallInfo, LANInterface, LANKeyInfo, LANStatus, LlamaSwapInfo, LlamaSwapReleaseView, Settings, SupervisorInfo } from '../bindings/github.com/packstring/packstring/models';
   import { SupervisorStatus } from '../bindings/events';
 
   // installInfo is App's copy; onInstallChange asks App to reload it after a change here.
@@ -24,6 +24,11 @@
   let lanNotice = $state(''); // e.g. sharing turned off by revoking the last key
   let version = $state('dev');
   let installError = $state('');
+  let llamaInfo = $state<LlamaSwapInfo | null>(null);
+  let llamaRelease = $state<LlamaSwapReleaseView | null>(null);
+  let llamaBusy = $state(false);
+  let llamaError = $state('');
+  let llamaNotice = $state('');
 
   const serviceInstalled = $derived(info?.serviceInstalled ?? false);
   const versionLabel = (value: string) => value && /^v/i.test(value) ? value : `v${value}`;
@@ -35,6 +40,7 @@
       refreshLAN();
     });
     UIService.Version().then((v) => (version = v));
+    SupervisorService.LlamaSwapInfo().then((v) => { llamaInfo = v; llamaRelease = v?.latest ?? null; }).catch((e) => (llamaError = String(e)));
     const off = Events.On(SupervisorStatus, (e) => (info = e.data));
     const t = setInterval(() => {
       if (active) refreshQueue();
@@ -107,6 +113,37 @@
   async function updateService() {
     await run(SupervisorService.UpdateService);
     if (!actionError) info = await SupervisorService.Info();
+  }
+
+  async function llamaAction(fn: () => Promise<unknown>) {
+    llamaBusy = true;
+    llamaError = '';
+    llamaNotice = '';
+    try {
+      await fn();
+      llamaInfo = await SupervisorService.LlamaSwapInfo();
+      llamaRelease = llamaInfo?.latest ?? llamaRelease;
+    } catch (e) {
+      llamaError = String(e);
+      llamaInfo = await SupervisorService.LlamaSwapInfo().catch(() => llamaInfo);
+    } finally {
+      llamaBusy = false;
+    }
+  }
+
+  async function checkLlamaSwap() {
+    await llamaAction(async () => { llamaRelease = await SupervisorService.CheckLlamaSwap(); });
+  }
+
+  const installLlamaSwap = () => llamaAction(SupervisorService.LlamaSwapInstall);
+  const updateLlamaSwap = () => llamaAction(SupervisorService.LlamaSwapUpdate);
+  async function rollbackLlamaSwap() {
+    if (!window.confirm('Roll back llama-swap to the last installed backup? Packstring will stop and restart it.')) return;
+    await llamaAction(SupervisorService.LlamaSwapRollback);
+  }
+
+  async function openLlamaSwapRelease() {
+    if (llamaRelease?.url) await ExploreService.OpenLink(llamaRelease.url);
   }
 
   async function uninstallService() {
@@ -371,6 +408,43 @@
   {/if}
 </section>
 
+<section class="card settings-card">
+  <div class="card-head">
+    <div>
+      <h2>Install and update llama-swap</h2>
+      <p>Packstring verifies the official Windows x64 zip and installs only <code>llama-swap.exe</code>. It never updates automatically.</p>
+    </div>
+    <button disabled={llamaBusy} onclick={checkLlamaSwap}>{llamaRelease ? 'Check again' : 'Check for updates'}</button>
+  </div>
+  {#if llamaInfo}
+    <div class="update-summary">
+      <div><span class="muted small">Installed</span><strong>{llamaInfo.installedVersion || 'Not installed'}</strong></div>
+      <div><span class="muted small">Newest release</span><strong>{llamaRelease?.version ? `v${llamaRelease.version.replace(/^v/i, '')}` : 'Check for updates'}</strong></div>
+      {#if llamaInfo.installedVersion}<p class="muted small">{llamaInfo.compatibility}</p>{/if}
+      {#if llamaInfo.versionWarning}<p class="warn small">{llamaInfo.versionWarning}</p>{/if}
+    </div>
+  {/if}
+  {#if llamaInfo?.managedBy}
+    <p class="muted small">This llama-swap was installed with {llamaInfo.managedBy}; update it with {llamaInfo.managedBy}.</p>
+  {:else}
+    {#if llamaRelease && (!llamaInfo?.installedVersion || llamaInfo.updateAvailable)}
+      <div class="notice accent-box">
+        <strong>{llamaInfo?.installedVersion ? `${llamaInfo.installedVersion} → v${llamaRelease.version.replace(/^v/i, '')}` : `Install v${llamaRelease.version.replace(/^v/i, '')}`}</strong>
+        <button class="link small" onclick={openLlamaSwapRelease}>Read upstream release notes</button>
+        <div class="row">
+          {#if !llamaInfo?.installedVersion}<button class="primary" disabled={llamaBusy} onclick={installLlamaSwap}>Install llama-swap</button>{:else}<button class="primary" disabled={llamaBusy} onclick={updateLlamaSwap}>Update llama-swap</button>{/if}
+        </div>
+      </div>
+    {:else if llamaRelease}
+      <p class="muted small">llama-swap is up to date.</p>
+    {/if}
+    {#if llamaInfo?.backupAvailable}<div class="row"><button disabled={llamaBusy} onclick={rollbackLlamaSwap}>Roll back to the previous llama-swap</button></div>{/if}
+  {/if}
+  {#if llamaBusy}<p class="muted small">Downloading or restarting llama-swap…</p>{/if}
+  {#if llamaError}<p class="err" role="alert">{llamaError}</p>{/if}
+  {#if llamaNotice}<p class="ok small">{llamaNotice}</p>{/if}
+</section>
+
 <section class="card share-card">
   <div class="card-head">
     <div>
@@ -528,6 +602,9 @@
 
 <style>
   .settings-card, .share-card, .installation-card, .about-card { display: grid; gap: var(--sp-3); }
+  .update-summary { display: flex; gap: var(--sp-5); flex-wrap: wrap; align-items: end; }
+  .update-summary > div { display: grid; gap: var(--sp-1); }
+  .update-summary p { margin: 0; }
   .settings-grid, .lan-grid { display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-3); }
   .settings-grid label, .lan-grid label { display: grid; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
   .settings-grid .wide { grid-column: 1 / -1; }
