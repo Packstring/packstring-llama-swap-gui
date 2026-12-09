@@ -226,7 +226,29 @@ func (r *runtime) startSupervisor(ctx context.Context) error {
 	}
 	s := r.sup
 	r.mu.Unlock()
-	return s.Start(ctx)
+	if err := s.Start(ctx); err != nil {
+		return err
+	}
+	r.refreshVersion()
+	return nil
+}
+
+// refreshVersion re-reads llama-swap's version after a start. Upgrading
+// llama-swap replaces the executable in place, so the version read when the
+// service started can be stale.
+func (r *runtime) refreshVersion() {
+	r.mu.Lock()
+	binary := r.cfg.Binary
+	r.mu.Unlock()
+	version, err := supervisor.Version(binary)
+	if err != nil || version == "" {
+		return
+	}
+	r.mu.Lock()
+	if r.cfg.Binary == binary {
+		r.version = version
+	}
+	r.mu.Unlock()
 }
 
 func (r *runtime) Serve(context.Context) error {
@@ -595,6 +617,7 @@ func (r *runtime) restart(ctx context.Context) error {
 	r.clearRemembered()
 	err := s.Restart(ctx)
 	if err == nil {
+		r.refreshVersion()
 		r.startPolling(ctx)
 	}
 	return err
