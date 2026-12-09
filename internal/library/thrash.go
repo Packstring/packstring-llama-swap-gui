@@ -11,6 +11,7 @@ type IOStats struct {
 	At         time.Time
 	ReadBytes  uint64
 	HardFaults uint64
+	SystemWide bool // true when hard faults came from the PDH fallback
 }
 
 // ThrashThresholds is supplied by the caller because #14 has not produced
@@ -23,8 +24,12 @@ type ThrashThresholds struct {
 	SustainedIntervals int
 }
 
-// DetectThrash reports sustained simultaneous high reads and hard faults. It
-// accepts cumulative counters and never mutates the caller's samples.
+// DetectThrash reports a sustained high read rate or hard-fault rate. Either
+// per-process signal is enough: paging reads of a memory-mapped model show up
+// as hard faults but not in GetProcessIoCounters, while lazy-mode file reads
+// show up as read bytes. A system-wide fault count cannot be pinned on one
+// process, so samples marked SystemWide need both signals. It accepts
+// cumulative counters and never mutates the caller's samples.
 func DetectThrash(samples []IOStats, thresholds ThrashThresholds) bool {
 	if len(samples) < 2 || thresholds.Window <= 0 || thresholds.SustainedIntervals <= 0 || thresholds.ReadBytesPerSecond == 0 || thresholds.HardFaultsPerSec == 0 {
 		return false
@@ -40,7 +45,13 @@ func DetectThrash(samples []IOStats, thresholds ThrashThresholds) bool {
 		}
 		reads := float64(rows[i].ReadBytes-rows[i-1].ReadBytes) / d.Seconds()
 		faults := float64(rows[i].HardFaults-rows[i-1].HardFaults) / d.Seconds()
-		if reads >= float64(thresholds.ReadBytesPerSecond) && faults >= float64(thresholds.HardFaultsPerSec) {
+		highReads := reads >= float64(thresholds.ReadBytesPerSecond)
+		highFaults := faults >= float64(thresholds.HardFaultsPerSec)
+		hot := highReads || highFaults
+		if rows[i].SystemWide || rows[i-1].SystemWide {
+			hot = highReads && highFaults
+		}
+		if hot {
 			streak++
 			if streak >= thresholds.SustainedIntervals {
 				return true

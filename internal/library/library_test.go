@@ -245,8 +245,26 @@ func TestDetectThrash(t *testing.T) {
 		t.Fatal("sustained reads and faults should trigger")
 	}
 	rows[2].HardFaults = 21
+	if !DetectThrash(rows, thresholds) {
+		t.Fatal("high reads alone should trigger for a per-process sample")
+	}
+	rows[2].ReadBytes = 201
 	if DetectThrash(rows, thresholds) {
 		t.Fatal("one quiet interval should clear the streak")
+	}
+	faultsOnly := []IOStats{
+		{At: base, HardFaults: 0},
+		{At: base.Add(time.Second), HardFaults: 20},
+		{At: base.Add(2 * time.Second), HardFaults: 40},
+	}
+	if !DetectThrash(faultsOnly, thresholds) {
+		t.Fatal("hard faults alone should trigger: mapped-file paging is not in the IO counters")
+	}
+	for i := range faultsOnly {
+		faultsOnly[i].SystemWide = true
+	}
+	if DetectThrash(faultsOnly, thresholds) {
+		t.Fatal("system-wide faults alone must not be blamed on one process")
 	}
 }
 
