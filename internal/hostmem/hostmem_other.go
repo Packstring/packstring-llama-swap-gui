@@ -9,4 +9,6 @@ func (Windows) Commit() (CommitStats, error) { return CommitStats{}, ErrUnsuppor
 
 func (Windows) Process(int) (ProcessMemory, error) { return ProcessMemory{}, ErrUnsupported }
 
+func (Windows) SampleIO([]int) (map[int]ProcessIO, error) { return nil, ErrUnsupported }
+
 func (Windows) Close() error { return nil }

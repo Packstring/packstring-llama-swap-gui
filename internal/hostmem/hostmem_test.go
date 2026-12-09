@@ -1,6 +1,12 @@
 package hostmem
 
-import "testing"
+import (
+	"encoding/binary"
+	"testing"
+	"time"
+
+	"github.com/packstring/packstring/internal/library"
+)
 
 func TestCommitCheck(t *testing.T) {
 	stats := CommitStats{CommitTotalBytes: 6 << 30, CommitLimitBytes: 10 << 30, PhysicalTotalBytes: 8 << 30}
@@ -41,5 +47,75 @@ func TestMemoryPoolRules(t *testing.T) {
 	}
 	if !LockedFits(stats, 8192, 55*1024) || LockedFits(stats, 8192, 56*1024) {
 		t.Fatal("mlock physical-RAM boundary was not enforced")
+	}
+}
+
+func TestSystemProcessInformationWalk(t *testing.T) {
+	rowSize := 320
+	buf := make([]byte, rowSize*2)
+	binary.LittleEndian.PutUint32(buf[0:], uint32(rowSize))
+	binary.LittleEndian.PutUint32(buf[16:], 7)
+	binary.LittleEndian.PutUint64(buf[80:], 1234)
+	binary.LittleEndian.PutUint32(buf[rowSize+16:], 19)
+	binary.LittleEndian.PutUint64(buf[rowSize+80:], 5678)
+	got, err := parseSystemProcessInformation(buf)
+	if err != nil || got[1234] != 7 || got[5678] != 19 {
+		t.Fatalf("walk = %#v, err %v", got, err)
+	}
+}
+
+type fakeIOProbe struct {
+	rows []map[int]ProcessIO
+	call int
+}
+
+func (p *fakeIOProbe) SampleIO(pids []int) (map[int]ProcessIO, error) {
+	if len(pids) == 0 {
+		return map[int]ProcessIO{}, nil
+	}
+	if p.call >= len(p.rows) {
+		return map[int]ProcessIO{}, nil
+	}
+	row := p.rows[p.call]
+	p.call++
+	return row, nil
+}
+
+func TestThrashSamplerEpisodesAndVanishedPID(t *testing.T) {
+	base := time.Unix(100, 0)
+	rows := []map[int]ProcessIO{
+		{7: {PID: 7, At: base, ReadBytes: 0, HardFaults: 0}},
+		{7: {PID: 7, At: base.Add(time.Second), ReadBytes: 200, HardFaults: 20}},
+		{7: {PID: 7, At: base.Add(2 * time.Second), ReadBytes: 400, HardFaults: 40}},
+		{7: {PID: 7, At: base.Add(3 * time.Second), ReadBytes: 410, HardFaults: 40}},
+		{7: {PID: 7, At: base.Add(4 * time.Second), ReadBytes: 610, HardFaults: 60}},
+		{7: {PID: 7, At: base.Add(5 * time.Second), ReadBytes: 810, HardFaults: 80}},
+		{7: {PID: 7, At: base.Add(6 * time.Second), ReadBytes: 1010, HardFaults: 100}},
+	}
+	probe := &fakeIOProbe{rows: rows}
+	s := NewThrashSampler(probe, library.ThrashThresholds{Window: 2 * time.Second, ReadBytesPerSecond: 100, HardFaultsPerSec: 10, SustainedIntervals: 2}, 5)
+	if events, _ := s.Tick([]int{7}, base); len(events) != 0 || s.Thrashing(7) {
+		t.Fatalf("first sample = %+v", events)
+	}
+	if events, _ := s.Tick([]int{7}, base.Add(time.Second)); len(events) != 0 {
+		t.Fatalf("one interval = %+v", events)
+	}
+	if events, _ := s.Tick([]int{7}, base.Add(2*time.Second)); len(events) != 1 || !events[0].Started || !s.Thrashing(7) {
+		t.Fatalf("start = %+v", events)
+	}
+	if events, _ := s.Tick([]int{7}, base.Add(3*time.Second)); len(events) != 1 || !events[0].Cleared || s.Thrashing(7) {
+		t.Fatalf("clear = %+v", events)
+	}
+	if events, _ := s.Tick(nil, base.Add(4*time.Second)); len(events) != 0 || s.Thrashing(7) {
+		t.Fatalf("vanished PID = %+v", events)
+	}
+	if events, _ := s.Tick([]int{7}, base.Add(4*time.Second)); len(events) != 0 {
+		t.Fatalf("new PID baseline = %+v", events)
+	}
+	if events, _ := s.Tick([]int{7}, base.Add(5*time.Second)); len(events) != 0 {
+		t.Fatalf("new PID first interval = %+v", events)
+	}
+	if events, _ := s.Tick([]int{7}, base.Add(6*time.Second)); len(events) != 1 || !events[0].Started {
+		t.Fatalf("second episode = %+v", events)
 	}
 }

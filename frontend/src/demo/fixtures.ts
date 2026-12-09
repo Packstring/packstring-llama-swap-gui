@@ -41,6 +41,7 @@ const cmd = (model: string, dev: string, ctx: number, extra: Partial<L.Cmd> = {}
 const model = (id: string, name: string, file: string, dev: string, gpu: number, state: string, fileMiB: number, est: number, ctx: number, line: number, extra: Partial<L.Model> = {}): L.Model => ({
   id, name, cmd: cmd(file, dev, ctx), backend: 'Vulkan', gpus: [gpu], state, fileMiB, notes: null, deviceWarnings: null, line,
   loadStage: state === 'ready' ? 'ready' : '', loadStageStartedAt: ago(30), loadStartedAt: ago(40), estimatedMiB: est, measuredMiB: state === 'ready' ? est - 180 : 0,
+  thrashWarning: '',
   memoryBreakdownNeedsVerbosity: false,
   memory: state === 'ready' ? {
     gpus: [{ device: dev, gpu: { name: gpus[gpu].name }, weightsMiB: est - 2360, kvMiB: 1450, computeMiB: 560, draftMiB: 0, visionMiB: 0, otherMiB: 110 }],
@@ -59,7 +60,7 @@ export const lanes = (): M.LanesView => ({
       gpu: gpus[0], devices: [{ name: 'Vulkan0', backend: 'Vulkan', description: gpus[0].name, totalMiB: 24560, freeMiB: 4690, gpu: 0, sure: true }],
       poolMiB: 24560, plannedMiB: 21100, realFreeMiB: 4690, otherWarn: false, others: [],
       models: [
-        model('qwen3-30b-a3b', 'Qwen3 30B A3B', 'Qwen3-30B-A3B-Q4_K_M.gguf', 'Vulkan0', 0, 'ready', 17700, 19900, 32768, 4),
+        model('qwen3-30b-a3b', 'Qwen3 30B A3B', 'Qwen3-30B-A3B-Q4_K_M.gguf', 'Vulkan0', 0, 'ready', 17700, 19900, 32768, 4, { thrashWarning: 'The model is reading from disk constantly. If it uses lookup tables, try --lazy-mode off; try fewer CPU experts or fewer concurrent models. Move the model to an NVMe drive if possible.' }),
         model('qwen3-embed-0.6b', 'Qwen3 Embedding 0.6B', 'Qwen3-Embedding-0.6B-Q8_0.gguf', 'Vulkan0', 0, 'stopped', 610, 1200, 8192, 18),
       ],
     },

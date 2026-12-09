@@ -32,6 +32,7 @@ type Model struct {
 	MemoryEstimate                *MemoryEstimate  `json:"memoryEstimate,omitempty"`
 	Memory                        *MemoryBreakdown `json:"memory,omitempty"`
 	HostMemory                    *HostMemory      `json:"hostMemory,omitempty"`
+	ThrashWarning                 string           `json:"thrashWarning,omitempty"`
 	MemoryBreakdownNeedsVerbosity bool             `json:"memoryBreakdownNeedsVerbosity,omitempty"`
 }
 

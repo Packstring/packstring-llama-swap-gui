@@ -18,7 +18,8 @@ config.yaml.bak-*
 
 # Research scratch (not part of the public repo)
 research_notes/
-reports/
+reports/*
+!reports/calibrate-thrash.ps1
 
 # Editors / OS
 .vscode/

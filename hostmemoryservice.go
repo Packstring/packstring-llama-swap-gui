@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/packstring/packstring/internal/configstore"
 	"github.com/packstring/packstring/internal/diagnose"
@@ -14,6 +15,7 @@ import (
 	"github.com/packstring/packstring/internal/library"
 	"github.com/packstring/packstring/internal/logstore"
 	"github.com/packstring/packstring/internal/procs"
+	"github.com/packstring/packstring/internal/supervisor"
 )
 
 type serverProcess struct {
@@ -157,11 +159,15 @@ func (m *ModelsService) commitEstimate(id string) (estimator.Result, error) {
 }
 
 func (s *LanesService) serverProcesses(root int) []serverProcess {
+	return s.serverProcessesContext(context.Background(), root)
+}
+
+func (s *LanesService) serverProcessesContext(ctx context.Context, root int) []serverProcess {
 	if s == nil || s.sup == nil {
 		return nil
 	}
 	if remote := s.sup.deviceClient(); remote != nil {
-		rows, err := remote.LlamaServerProcesses(context.Background())
+		rows, err := remote.LlamaServerProcesses(ctx)
 		if err != nil {
 			return nil
 		}
@@ -194,13 +200,52 @@ func sameModelCommand(line, model string) bool {
 	return model != "" && strings.Contains(line, model)
 }
 
-func (s *LanesService) measureHostMemory(models []configstore.ModelSummary, global map[string]string, states map[string]string, root int) {
-	if s == nil || s.sup == nil || s.hostProbe == nil || states == nil {
-		return
+// SampleIO keeps the service-mode probe inside the service account, where it
+// can query its own llama-server children. Desktop mode uses the local probe.
+func (s *LanesService) SampleIO(pids []int) (map[int]hostmem.ProcessIO, error) {
+	return s.SampleIOContext(context.Background(), pids)
+}
+
+func (s *LanesService) SampleIOContext(ctx context.Context, pids []int) (map[int]hostmem.ProcessIO, error) {
+	if s == nil {
+		return nil, hostmem.ErrUnsupported
 	}
-	servers := s.serverProcesses(root)
+	var rows []hostmem.ProcessIO
+	var err error
+	if s.sup != nil {
+		if remote := s.sup.deviceClient(); remote != nil {
+			rows, err = remote.ProcessIO(ctx, pids)
+		} else if s.ioProbe != nil {
+			return s.ioProbe.SampleIO(pids)
+		} else {
+			return nil, hostmem.ErrUnsupported
+		}
+	} else if s.ioProbe != nil {
+		return s.ioProbe.SampleIO(pids)
+	} else {
+		return nil, hostmem.ErrUnsupported
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int]hostmem.ProcessIO, len(rows))
+	for _, row := range rows {
+		out[row.PID] = row
+	}
+	return out, nil
+}
+
+func (s *LanesService) runningServerPIDs(models []configstore.ModelSummary, global map[string]string, states map[string]string, root int) map[string]int {
+	return s.runningServerPIDsContext(context.Background(), models, global, states, root)
+}
+
+func (s *LanesService) runningServerPIDsContext(ctx context.Context, models []configstore.ModelSummary, global map[string]string, states map[string]string, root int) map[string]int {
+	if s == nil || states == nil {
+		return nil
+	}
+	servers := s.serverProcessesContext(ctx, root)
 	if len(servers) == 0 {
-		return
+		return nil
 	}
 	ids := map[string]int{}
 	for _, model := range models {
@@ -215,6 +260,14 @@ func (s *LanesService) measureHostMemory(models []configstore.ModelSummary, glob
 			}
 		}
 	}
+	return ids
+}
+
+func (s *LanesService) measureHostMemory(models []configstore.ModelSummary, global map[string]string, states map[string]string, root int) {
+	if s == nil || s.sup == nil || s.hostProbe == nil || states == nil {
+		return
+	}
+	ids := s.runningServerPIDs(models, global, states, root)
 	if len(ids) == 0 {
 		return
 	}
@@ -264,6 +317,97 @@ func (s *LanesService) measureHostMemory(models []configstore.ModelSummary, glob
 			series = series[len(series)-5:]
 		}
 		s.hostSeries[id] = series
+	}
+}
+
+func (s *LanesService) thrashWatch(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.sampleThrash(ctx)
+		}
+	}
+}
+
+func (s *LanesService) sampleThrash(ctx context.Context) {
+	if s == nil || s.sup == nil || s.thrashSampler == nil {
+		return
+	}
+	info := s.sup.Info()
+	if info.State != supervisor.Running {
+		s.clearThrash()
+		return
+	}
+	state, err := s.runningCtx(ctx, info.URL)
+	if err != nil {
+		return
+	}
+	if state == nil {
+		s.clearThrash()
+		return
+	}
+	doc, err := configstore.New(info.Config).Load()
+	if err != nil {
+		return
+	}
+	models, err := configstore.Models(doc.Text)
+	if err != nil {
+		return
+	}
+	global := configstore.GlobalMacros(doc.Text)
+	// Only ready models: a load reads the whole file and would look like thrash.
+	ready := make(map[string]string, len(state))
+	for id, st := range state {
+		if st == "ready" {
+			ready[id] = st
+		}
+	}
+	ids := s.runningServerPIDsContext(ctx, models, global, ready, info.PID)
+	pids := make([]int, 0, len(ids))
+	modelByPID := make(map[int]string, len(ids))
+	for id, pid := range ids {
+		pids = append(pids, pid)
+		modelByPID[pid] = id
+	}
+	events, err := s.thrashSampler.TickContext(ctx, pids, time.Now())
+	if err != nil {
+		return
+	}
+	active := map[string]bool{}
+	for id, pid := range ids {
+		if s.thrashSampler.Thrashing(pid) {
+			active[id] = true
+		}
+	}
+	s.mu.Lock()
+	s.thrash = active
+	s.mu.Unlock()
+	for _, event := range events {
+		id := modelByPID[event.PID]
+		if id == "" {
+			continue
+		}
+		if event.Started {
+			logEvent(id, logstore.Warn, "%s is reading from disk constantly; lookup tables may need --lazy-mode off, fewer CPU experts or fewer concurrent models", id)
+		} else if event.Cleared {
+			logEvent(id, logstore.Info, "%s disk-read warning cleared", id)
+		}
+	}
+}
+
+func (s *LanesService) clearThrash() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.thrash = map[string]bool{}
+	s.mu.Unlock()
+	if s.thrashSampler != nil {
+		_, _ = s.thrashSampler.Tick(nil, time.Now())
 	}
 }
 
@@ -321,6 +465,49 @@ func (s *LanesService) addHostMemory(v *lanes.View, gpus []gpu.GPU, diagnoses *m
 	for i := range v.Unpinned {
 		add(&v.Unpinned[i])
 	}
+	s.addThrashWarnings(v)
+}
+
+func (s *LanesService) addThrashWarnings(v *lanes.View) {
+	if s == nil || v == nil {
+		return
+	}
+	s.mu.Lock()
+	active := make(map[string]bool, len(s.thrash))
+	for id, on := range s.thrash {
+		active[id] = on
+	}
+	s.mu.Unlock()
+	add := func(m *lanes.Model) {
+		if active[m.ID] {
+			m.ThrashWarning = thrashWarning(m.Cmd)
+		}
+	}
+	for i := range v.Lanes {
+		for j := range v.Lanes[i].Models {
+			add(&v.Lanes[i].Models[j])
+		}
+	}
+	for i := range v.Split {
+		add(&v.Split[i])
+	}
+	for i := range v.Unpinned {
+		add(&v.Unpinned[i])
+	}
+}
+
+func thrashWarning(command lanes.Cmd) string {
+	if command.Model == "" {
+		return "The model is reading from disk constantly. Try fewer concurrent models."
+	}
+	storage := library.StorageForPath(command.Model)
+	warning := "The model is reading from disk constantly. If it uses lookup tables, try --lazy-mode off; try fewer CPU experts or fewer concurrent models."
+	if advice := library.StorageWarning(storage, command.LazyMode, command.CPUMoE); advice != "" {
+		warning += " " + advice
+	} else if storage.Kind != library.StorageNVMeSSD {
+		warning += " Move the model to an NVMe drive if possible."
+	}
+	return warning
 }
 
 func (s *LanesService) sharedDiagnosis(row hostmem.ProcessMemory, series []hostmem.ProcessMemory) []diagnose.Shared {

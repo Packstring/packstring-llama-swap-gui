@@ -67,6 +67,7 @@ type runtime struct {
 	adminServer        *adminapi.Server
 	adminError         error
 	power              *power.Manager
+	ioProbe            hostmem.Windows
 	powerCancel        context.CancelFunc
 	powerWG            sync.WaitGroup
 	gaming             bool
@@ -292,6 +293,7 @@ func (r *runtime) Close() {
 		cancel()
 	}
 	_ = s.Stop(context.Background())
+	_ = r.ioProbe.Close()
 	if r.power != nil {
 		if err := r.power.RestoreAll(); err != nil {
 			r.logs.add("packstring", "error", "could not restore stock GPU power limits: "+err.Error(), time.Now())
@@ -446,6 +448,15 @@ func (r *runtime) handle(req Request) Response {
 			resp.Memory = append(resp.Memory, memory)
 		}
 		_ = probe.Close()
+	case ActionProcessIO:
+		memory, measureErr := r.ioProbe.SampleIO(req.PIDs)
+		if measureErr != nil {
+			err = measureErr
+			break
+		}
+		for _, row := range memory {
+			resp.IO = append(resp.IO, row)
+		}
 	case ActionAdminEnroll:
 		if r.admin == nil {
 			err = errors.New("admin API is unavailable")
