@@ -13,24 +13,26 @@ const (
 	// without making a Windows counter query part of the UI refresh path.
 	ThrashSampleEvery = 3 * time.Second
 
-	// These are provisional engineering defaults, not measurements. Replace
-	// them after reports/calibrate-thrash.ps1 has been run on a cold-cache boot.
-	ProvisionalThrashWindow             = 6 * time.Second
-	ProvisionalThrashReadBytesPerSecond = 128 * 1024 * 1024
-	// Either signal fires alone for per-process samples, so this is set well
-	// above the background fault rate of an idle, fully cached server.
-	ProvisionalThrashHardFaultsPerSec   = 256
-	ProvisionalThrashSustainedIntervals = 2
+	// Calibrated 2026-12-09 with a cold cache (standby list emptied) and the
+	// competing memory locked with VirtualLock down to 0.1-0.7 GB available.
+	// gpt-oss-20b with -cmoe and Qwen4-35B-A3B (lazy mode on and off) never
+	// slowed by more than 10%: Windows trimmed cold pages first. The highest
+	// per-process fault rate held for two 3 s intervals was 129/s (single
+	// interval 605/s), and process reads stayed at 0 during generation. The
+	// fault threshold is about four times the worst harmless sustained rate.
+	ThrashWindow             = 6 * time.Second
+	ThrashReadBytesPerSecond = 128 * 1024 * 1024
+	ThrashHardFaultsPerSec   = 512
+	ThrashSustainedIntervals = 2
 )
 
-// ProvisionalThrashThresholds keeps the uncalibrated values in one named
-// place, so callers cannot accidentally turn them into hidden defaults.
-func ProvisionalThrashThresholds() library.ThrashThresholds {
+// DefaultThrashThresholds keeps the calibrated values in one named place.
+func DefaultThrashThresholds() library.ThrashThresholds {
 	return library.ThrashThresholds{
-		Window:             ProvisionalThrashWindow,
-		ReadBytesPerSecond: ProvisionalThrashReadBytesPerSecond,
-		HardFaultsPerSec:   ProvisionalThrashHardFaultsPerSec,
-		SustainedIntervals: ProvisionalThrashSustainedIntervals,
+		Window:             ThrashWindow,
+		ReadBytesPerSecond: ThrashReadBytesPerSecond,
+		HardFaultsPerSec:   ThrashHardFaultsPerSec,
+		SustainedIntervals: ThrashSustainedIntervals,
 	}
 }
 

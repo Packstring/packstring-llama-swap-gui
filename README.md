@@ -152,13 +152,13 @@ Reads do not normally wear out an SSD. The main write-related concerns are the p
 
 A Windows Dev Drive is a reasonable place for a models folder when its performance and security trade-offs suit your machine. A narrow Microsoft Defender real-time scanning exclusion can reduce first-load overhead for very large model files, but it lowers protection for that folder and is an explicit Windows-user choice. Packstring never creates Defender exclusions.
 
-When a running model reads from disk constantly, the Lanes page warns once for that episode. The advice is to turn `--lazy-mode` off for lookup-table models, use fewer CPU experts or fewer concurrent models, and move the model to an NVMe drive when appropriate. Models that are still loading are not checked, since a load reads the whole file. The thresholds are provisional because the [#14](https://github.com/Packstring/packstring-llama-swap-gui/issues/14) measurements used a warm cache. Calibrate with a cold cache: reboot, or empty the standby list with Sysinternals RAMMap (`RAMMap64.exe -Et` in an elevated prompt), then load the model and sample the running server without changing it:
+When a running model reads from disk constantly, the Lanes page warns once for that episode. The advice is to turn `--lazy-mode` off for lookup-table models, use fewer CPU experts or fewer concurrent models, and move the model to an NVMe drive when appropriate. Models that are still loading are not checked, since a load reads the whole file. The warning fires when a running model takes more than 512 hard page faults per second, or reads more than 128 MiB/s, for two 3-second samples in a row. These thresholds come from a cold-cache run (December 2026) that locked away all but 0.1–0.7 GB of free RAM: gpt-oss-20b with `-cmoe` and Qwen4-35B-A3B kept generating within 10% of their normal speed, because Windows trimmed pages the models weren't using. The worst sustained fault rate was 129/s. To check your own machine, empty the standby list with Sysinternals RAMMap (`RAMMap64.exe -Et` in an elevated prompt) or reboot, then load the model and sample the running server without changing it:
 
 ```powershell
 .\reports\calibrate-thrash.ps1 -ProcessId 12345 -Seconds 120 -Output .\thrash-calibration.csv
 ```
 
-The script writes per-second samples to CSV and min/median/p95 rates to the matching `.summary.txt` file. It never flushes caches or reboots Windows. Use those cold-cache results to replace the named provisional constants in `internal/hostmem/thrashing.go`.
+The script writes per-second samples to CSV and min/median/p95 rates to the matching `.summary.txt` file. It never flushes caches or reboots Windows. The thresholds are the named constants in `internal/hostmem/thrashing.go`.
 
 ### Optional Windows service
 

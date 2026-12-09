@@ -24,7 +24,7 @@ func (s *LanesService) ServiceStartup(ctx context.Context, _ application.Service
 	thrashDone := make(chan struct{})
 	s.mu.Lock()
 	s.watchCancel, s.watchDone, s.thrashDone = cancel, done, thrashDone
-	s.thrashSampler = hostmem.NewThrashSampler(s, hostmem.ProvisionalThrashThresholds(), 5)
+	s.thrashSampler = hostmem.NewThrashSampler(s, hostmem.DefaultThrashThresholds(), 5)
 	s.mu.Unlock()
 	go func() {
 		defer close(done)
