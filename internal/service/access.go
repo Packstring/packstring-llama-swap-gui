@@ -49,6 +49,9 @@ const (
 	// watches config.yaml's folder for changes, and that folder also holds
 	// Packstring's settings and LAN keys, which the service must not read.
 	GrantList
+	// GrantUpdate is used only for the already configured llama-swap folder
+	// during an explicit binary update.
+	GrantUpdate
 )
 
 // Grant is one path the service account needs.

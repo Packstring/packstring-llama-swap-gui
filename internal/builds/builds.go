@@ -358,6 +358,30 @@ func removeIncomplete(root, final string) error {
 }
 
 func download(ctx context.Context, client *http.Client, a Asset, to string, onProgress func(int64)) (int64, error) {
+	n, err := downloadRaw(ctx, client, a, to, onProgress)
+	if err != nil {
+		return n, err
+	}
+	if got := fileSHA256(to); !strings.EqualFold(got, a.SHA256) {
+		return n, fmt.Errorf("%s failed its checksum (got %s, want %s)", a.Name, got, a.SHA256)
+	}
+	return n, nil
+}
+
+// Download downloads one file and verifies its published SHA-256. It is
+// exported for other Packstring-managed upstream downloads that share the
+// same GitHub transport and progress behavior.
+func Download(ctx context.Context, client *http.Client, a Asset, to string, onProgress func(int64)) (int64, error) {
+	return download(ctx, client, a, to, onProgress)
+}
+
+// DownloadRaw downloads a file without a checksum. It is used only for a
+// checksum manifest, whose digest is the data needed to verify the archive.
+func DownloadRaw(ctx context.Context, client *http.Client, a Asset, to string, onProgress func(int64)) (int64, error) {
+	return downloadRaw(ctx, client, a, to, onProgress)
+}
+
+func downloadRaw(ctx context.Context, client *http.Client, a Asset, to string, onProgress func(int64)) (int64, error) {
 	if a.Size < 0 || uint64(a.Size) > maxArchiveBytes {
 		return 0, fmt.Errorf("%s has an invalid or excessive size", a.Name)
 	}
@@ -379,7 +403,6 @@ func download(ctx context.Context, client *http.Client, a Asset, to string, onPr
 		return 0, err
 	}
 	defer f.Close()
-	h := sha256.New()
 	limit := a.Size + 1<<20 // never read much past the advertised size
 	var n int64
 	buf := make([]byte, 1<<20)
@@ -390,11 +413,12 @@ func download(ctx context.Context, client *http.Client, a Asset, to string, onPr
 			if n > limit {
 				return n, fmt.Errorf("%s is bigger than advertised", a.Name)
 			}
-			h.Write(buf[:k])
 			if _, err := f.Write(buf[:k]); err != nil {
 				return n, err
 			}
-			onProgress(n)
+			if onProgress != nil {
+				onProgress(n)
+			}
 		}
 		if rerr == io.EOF {
 			break
@@ -403,10 +427,20 @@ func download(ctx context.Context, client *http.Client, a Asset, to string, onPr
 			return n, rerr
 		}
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, a.SHA256) {
-		return n, fmt.Errorf("%s failed its checksum (got %s, want %s)", a.Name, got, a.SHA256)
-	}
 	return n, f.Close()
+}
+
+func fileSHA256(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // unzip extracts into dir, refusing paths that would escape it.

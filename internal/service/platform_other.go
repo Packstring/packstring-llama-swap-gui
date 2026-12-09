@@ -17,6 +17,7 @@ func Run() error                              { return ErrUnsupported }
 func InstallFromArgs([]string) error          { return ErrUnsupported }
 func UninstallFromArgs([]string) error        { return ErrUnsupported }
 func GrantServiceAccess(string, string) error { return ErrUnsupported }
+func GrantServiceUpdateAccess(string) error   { return ErrUnsupported }
 
 func HasArg(args []string, want string) bool {
 	for _, arg := range args {

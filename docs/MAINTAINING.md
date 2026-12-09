@@ -74,6 +74,8 @@ When you add a dependency, the generated file picks it up automatically. Add it 
 
 The first public releases are unsigned. Signing through SignPath Foundation is in progress; [`CODE_SIGNING.md`](../CODE_SIGNING.md) is the policy SignPath requires, and it must stay accurate: update its roles when maintainers change and its privacy section when Packstring starts contacting a new service. The release workflow stamps the version into the exe's file properties and fails if `packstring.exe` doesn't report `Packstring` and the release version.
 
+Packstring's llama-swap update flow is explicit: the user previews the upstream release, then the verified executable is staged beside the configured binary. An update stops llama-swap, moves the current file to `llama-swap.exe.bak`, swaps the staged file, starts it, and checks `/v1/models` plus its reported version. A failed start or health check restores the backup automatically; Settings can restore that backup after confirmation. Copies under `WinGet\Packages`, `WinGet\Links`, `scoop\apps` or `scoop\shims` are never replaced (`llamaswap.ManagedBy`): winget's Links entry is a symlink, and both package managers would lose track of the version.
+
 ## Publishing to winget and Scoop
 
 After a Windows release is uploaded, generate the package-manager manifests from the exact release zip. The command computes the zip hash itself:

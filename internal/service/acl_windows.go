@@ -14,8 +14,21 @@ import (
 
 const (
 	fileListDirectory  = 0x0001 // FILE_LIST_DIRECTORY
+	fileAddFile        = 0x0002 // FILE_ADD_FILE
+	fileDeleteChild    = 0x0040 // FILE_DELETE_CHILD
+	fileTraverse       = 0x0020 // FILE_TRAVERSE
 	fileReadAttributes = 0x0080 // FILE_READ_ATTRIBUTES
 )
+
+// GrantServiceUpdateAccess is limited to the directory already used by the
+// configured binary. It does not grant access to a new binary path.
+func GrantServiceUpdateAccess(binary string) error {
+	sid, err := windows.StringToSid(ServiceSID(ServiceName))
+	if err != nil {
+		return err
+	}
+	return grant(Grant{Path: filepath.Dir(binary), Kind: GrantUpdate}, sid)
+}
 
 // GrantServiceAccess lets the service account read what the config needs
 // (see AccessPaths). The installer calls it elevated; the GUI calls it again,
@@ -50,6 +63,12 @@ func grant(g Grant, sid *windows.SID) error {
 	mask := windows.ACCESS_MASK(windows.GENERIC_READ | windows.GENERIC_EXECUTE)
 	inherit := uint32(windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT)
 	switch g.Kind {
+	case GrantUpdate:
+		// The service only renames the staged file and the existing binary. Keep
+		// this directory-level right narrow and do not inherit it into children.
+		mask = fileAddFile | fileDeleteChild | fileListDirectory |
+			fileReadAttributes | fileTraverse | windows.SYNCHRONIZE
+		inherit = windows.NO_INHERITANCE
 	case GrantFile:
 		mask, inherit = windows.GENERIC_READ, windows.NO_INHERITANCE
 	case GrantList:

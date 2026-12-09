@@ -49,6 +49,7 @@ func Discover(explicit string) (string, error) {
 func candidates() []string {
 	var out []string
 	if la := os.Getenv("LOCALAPPDATA"); la != "" {
+		out = append(out, filepath.Join(la, "Packstring", "llama-swap", exeName()))
 		matches, _ := filepath.Glob(filepath.Join(la, "Microsoft", "WinGet", "Packages", "*llama-swap*", exeName()))
 		out = append(out, matches...)
 		out = append(out, filepath.Join(la, "Microsoft", "WinGet", "Links", exeName()))

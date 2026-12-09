@@ -239,6 +239,37 @@ func TestClientListDevices(t *testing.T) {
 	}
 }
 
+func TestLlamaSwapMessagesAreAdditive(t *testing.T) {
+	in := Request{Version: ProtocolVersion, ID: "update-1", Action: ActionUpdateLlamaSwap,
+		UpdatePath: `C:\Packstring\llama-swap\llama-swap.exe.new`, UpdateVersion: "v280"}
+	b, err := EncodeMessage(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out Request
+	if err := DecodeMessage(bytes.TrimSuffix(b, []byte{'\n'}), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Action != in.Action || out.UpdatePath != in.UpdatePath || out.UpdateVersion != in.UpdateVersion {
+		t.Fatalf("update request mismatch: %#v", out)
+	}
+
+	var actions []Action
+	c := NewClient(TransportFunc(func(_ context.Context, req Request) (Response, error) {
+		actions = append(actions, req.Action)
+		return Response{Version: ProtocolVersion, ID: req.ID, OK: true}, nil
+	}))
+	if err := c.UpdateLlamaSwap(context.Background(), in.UpdatePath, in.UpdateVersion); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RollbackLlamaSwap(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(actions) != 2 || actions[0] != ActionUpdateLlamaSwap || actions[1] != ActionRollbackLlamaSwap {
+		t.Fatalf("actions = %#v", actions)
+	}
+}
+
 func TestProcessMessageRoundTrip(t *testing.T) {
 	in := Response{Version: ProtocolVersion, ID: "9", OK: true, Processes: []LlamaServerProcess{{PID: 42, CommandLine: `llama-server.exe --model C:\models\m.gguf --api-key=<redacted>`}}}
 	b, err := EncodeMessage(in)

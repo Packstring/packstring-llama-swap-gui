@@ -52,6 +52,10 @@ const (
 	ActionPowerRestore   Action = "power-restore"
 	ActionPowerEnergy    Action = "power-energy"
 	ActionPowerAutomatic Action = "power-automatic"
+	// These actions are additive so older GUI/service pairs keep decoding the
+	// existing protocol. They update only the already configured binary path.
+	ActionUpdateLlamaSwap   Action = "update-llama-swap"
+	ActionRollbackLlamaSwap Action = "rollback-llama-swap"
 )
 
 // AppVersion is Packstring's own version, set by main before the service
@@ -89,6 +93,8 @@ type Request struct {
 	PowerIdentity  gpu.Identity      `json:"powerIdentity,omitempty"`
 	PowerAutomatic *bool             `json:"powerAutomatic,omitempty"`
 	PIDs           []int             `json:"pids,omitempty"`
+	UpdatePath     string            `json:"updatePath,omitempty"`
+	UpdateVersion  string            `json:"updateVersion,omitempty"`
 }
 
 // GatewayConfig contains only the service-safe LAN gateway settings. Key
@@ -595,6 +601,26 @@ func (c *Client) SetPowerAutomatic(ctx context.Context, enabled bool) error {
 		return ErrUnavailable
 	}
 	req := Request{Version: ProtocolVersion, ID: fmt.Sprintf("%d", c.sequence.Add(1)), Action: ActionPowerAutomatic, PowerAutomatic: &enabled}
+	_, err := c.callRequest(ctx, req)
+	return err
+}
+
+// UpdateLlamaSwap asks the service to stop, replace and restart the existing
+// llama-swap binary. The staged file must sit beside that binary.
+func (c *Client) UpdateLlamaSwap(ctx context.Context, stagedPath, version string) error {
+	if c == nil || c.transport == nil {
+		return ErrUnavailable
+	}
+	req := Request{Version: ProtocolVersion, ID: fmt.Sprintf("%d", c.sequence.Add(1)), Action: ActionUpdateLlamaSwap, UpdatePath: stagedPath, UpdateVersion: version}
+	_, err := c.callRequest(ctx, req)
+	return err
+}
+
+func (c *Client) RollbackLlamaSwap(ctx context.Context) error {
+	if c == nil || c.transport == nil {
+		return ErrUnavailable
+	}
+	req := Request{Version: ProtocolVersion, ID: fmt.Sprintf("%d", c.sequence.Add(1)), Action: ActionRollbackLlamaSwap}
 	_, err := c.callRequest(ctx, req)
 	return err
 }

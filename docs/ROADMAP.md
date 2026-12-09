@@ -183,7 +183,7 @@ Big MoE models keep experts in system RAM, newer models ship tables meant to sta
 | [#22](https://github.com/Packstring/packstring-llama-swap-gui/issues/22) | Storage awareness: drive type, disk writes, Defender and Dev Drive advice, thrash warning | M | P2 | Done 2026-12-09; thresholds calibrated with a cold cache and locked memory (512 faults/s or 128 MiB/s, sustained 6 s). Cold `dio` loads are ~1.8× faster for fully offloaded models and no faster for partial offload; lazy mode made no difference under pressure |
 | [#23](https://github.com/Packstring/packstring-llama-swap-gui/issues/23) | Record the Strata decision | S | P2 | Done 2026-12-08 |
 
-## Stage 8: Easy to start, easy to keep current (planned)
+## Stage 8: Easy to start, easy to keep current (partly done)
 
 Stages 1 to 7 made Packstring capable. The first hour and keeping things current are still hard:
 - **llama-swap.** It has to be installed and upgraded by hand.
@@ -195,7 +195,7 @@ Start with [#25](https://github.com/Packstring/packstring-llama-swap-gui/issues/
 
 | # | Issue | Size | Priority | Status |
 |---|---|---|---|---|
-| [#25](https://github.com/Packstring/packstring-llama-swap-gui/issues/25) | Install and update llama-swap from Packstring: verified download, backup, update through the service, automatic rollback | M | P1 (first) | Planned |
+| [#25](https://github.com/Packstring/packstring-llama-swap-gui/issues/25) | Install and update llama-swap from Packstring: verified download, backup, update through the service, automatic rollback | M | P1 (first) | Done in code; pending a real Windows service check |
 | [#27](https://github.com/Packstring/packstring-llama-swap-gui/issues/27) | First-run guide: from nothing to a first answer | M | P1 | Planned; needs [#25](https://github.com/Packstring/packstring-llama-swap-gui/issues/25) |
 | [#26](https://github.com/Packstring/packstring-llama-swap-gui/issues/26) | End-to-end UI tests on the demo and server builds | M | P1 | Planned |
 | [#28](https://github.com/Packstring/packstring-llama-swap-gui/issues/28) | Opt-in check for new Packstring releases | S | P2 | Done 2026-12-10 |

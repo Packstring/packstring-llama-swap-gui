@@ -25,6 +25,7 @@ import (
 	"github.com/packstring/packstring/internal/hostapi"
 	"github.com/packstring/packstring/internal/hostmem"
 	"github.com/packstring/packstring/internal/langateway"
+	"github.com/packstring/packstring/internal/llamaswap"
 	"github.com/packstring/packstring/internal/logstore"
 	"github.com/packstring/packstring/internal/power"
 	"github.com/packstring/packstring/internal/supervisor"
@@ -402,6 +403,10 @@ func (r *runtime) handle(req Request) Response {
 		err = r.stop(ctx)
 	case ActionRestart:
 		err = r.restart(ctx)
+	case ActionUpdateLlamaSwap:
+		err = r.updateLlamaSwap(ctx, req.UpdatePath, req.UpdateVersion)
+	case ActionRollbackLlamaSwap:
+		err = r.rollbackLlamaSwap(ctx)
 	case ActionStatus:
 		r.mu.Lock()
 		st := r.sup.Status()
@@ -558,6 +563,109 @@ func (r *runtime) handle(req Request) Response {
 		resp.Error = err.Error()
 	}
 	return resp
+}
+
+func samePath(a, b string) bool {
+	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}
+
+// updateLlamaSwap keeps the service's configured path fixed. The GUI stages
+// the verified download beside it; the service account performs the swap.
+func (r *runtime) updateLlamaSwap(ctx context.Context, staged, expected string) error {
+	r.op.Lock()
+	defer r.op.Unlock()
+	r.mu.Lock()
+	cfg, s := r.cfg, r.sup
+	r.mu.Unlock()
+	wantStage := cfg.Binary + ".new"
+	if !samePath(staged, wantStage) {
+		return ErrReloadNeedsReinstall
+	}
+	if expected == "" {
+		return errors.New("llama-swap update has no expected version")
+	}
+	// Keep the remembered set while this planned restart is in progress.
+	r.pollOnce(ctx)
+	r.cancelRestore()
+	r.stopPolling()
+	r.restoreMu.Lock()
+	r.preserveRemembered = true
+	r.restoreMu.Unlock()
+	version := func() error {
+		got, err := supervisor.Version(cfg.Binary)
+		if err != nil {
+			return err
+		}
+		if c, ok := llamaswap.CompareVersions(got, expected); !ok || c != 0 {
+			return fmt.Errorf("llama-swap reported version %q, want %q", got, expected)
+		}
+		return nil
+	}
+	health := func() error {
+		st := s.Status()
+		if st.URL == "" {
+			return errors.New("llama-swap has no listen URL")
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, st.URL+"/v1/models", nil)
+		if err != nil {
+			return err
+		}
+		resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+		if err != nil {
+			return err
+		}
+		resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("/v1/models returned %s", resp.Status)
+		}
+		return version()
+	}
+	err := llamaswap.Update(llamaswap.Hooks{
+		Stop:    func() error { return s.Stop(ctx) },
+		Swap:    func() error { return llamaswap.SwapFile(wantStage, cfg.Binary) },
+		Start:   func() error { return s.Start(ctx) },
+		Health:  health,
+		Restore: func() error { return llamaswap.RestoreBackup(cfg.Binary) },
+	})
+	if err != nil {
+		// Update's rollback starts the old binary, but the state machine does
+		// not know this runtime's remembered-model journal.
+		r.refreshVersion()
+		r.restoreModels(context.Background(), true, false)
+		r.startPolling(context.Background())
+		return err
+	}
+	r.refreshVersion()
+	r.restoreModels(context.Background(), true, false)
+	r.startPolling(context.Background())
+	return nil
+}
+
+func (r *runtime) rollbackLlamaSwap(ctx context.Context) error {
+	r.op.Lock()
+	defer r.op.Unlock()
+	r.mu.Lock()
+	cfg, s := r.cfg, r.sup
+	r.mu.Unlock()
+	r.pollOnce(ctx)
+	r.cancelRestore()
+	r.stopPolling()
+	r.restoreMu.Lock()
+	r.preserveRemembered = true
+	r.restoreMu.Unlock()
+	if err := llamaswap.Rollback(llamaswap.Hooks{
+		Stop:    func() error { return s.Stop(ctx) },
+		Swap:    func() error { return nil },
+		Start:   func() error { return s.Start(ctx) },
+		Health:  func() error { return nil },
+		Restore: func() error { return llamaswap.RestoreBackup(cfg.Binary) },
+	}); err != nil {
+		return err
+	}
+	r.refreshVersion()
+	r.restoreModels(context.Background(), true, false)
+	r.startPolling(context.Background())
+	return nil
 }
 
 // logSupervisor keeps service lifecycle events in the same journal as proxy

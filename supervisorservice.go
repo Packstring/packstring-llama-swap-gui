@@ -5,15 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/packstring/packstring/internal/configstore"
 	"github.com/packstring/packstring/internal/installer"
+	"github.com/packstring/packstring/internal/llamaswap"
 	"github.com/packstring/packstring/internal/logstore"
 	"github.com/packstring/packstring/internal/service"
 	"github.com/packstring/packstring/internal/supervisor"
@@ -63,6 +62,7 @@ type SupervisorService struct {
 	versionWarning   string
 	config           string
 	lastErr          string
+	latestLlamaSwap  *llamaswap.Release
 }
 
 func NewSupervisorService(st *settingsStore) *SupervisorService {
@@ -271,19 +271,7 @@ func normalizeVersion(version string) string {
 }
 
 func versionWarning(version string) string {
-	want := strings.TrimPrefix(configstore.MinLlamaSwapVersion, "v")
-	got := strings.TrimPrefix(strings.TrimSpace(version), "v")
-	// Compare the leading number only, so "274.1", "274-rc1" or "274-g3a2b1c"
-	// still count as 274.
-	if i := strings.IndexFunc(got, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
-		got = got[:i]
-	}
-	actual, err := strconv.Atoi(got)
-	minimum, minErr := strconv.Atoi(want)
-	if err != nil || minErr != nil || actual >= minimum {
-		return ""
-	}
-	return fmt.Sprintf("older than the oldest tested llama-swap (%s); update llama-swap", configstore.MinLlamaSwapVersion)
+	return llamaswap.VersionWarning(version)
 }
 
 func (s *SupervisorService) emit() {
