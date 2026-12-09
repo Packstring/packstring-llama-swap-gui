@@ -62,7 +62,7 @@ Stages 1 to 7 are done, except AMD power limits on Windows. Intel GPU support ([
 - Intel GPU hardware acceptance for the implemented SYCL/Vulkan support ([#13](https://github.com/Packstring/packstring-llama-swap-gui/issues/13)); the test is in [`docs/MVP-SPEC.md`](MVP-SPEC.md). Help from anyone with an Intel Arc card is welcome.
 - AMD power limits on Windows, which need an ADLX helper ([#12](https://github.com/Packstring/packstring-llama-swap-gui/issues/12); NVIDIA is done). Help is welcome.
 - Code signing through SignPath Foundation: the [code signing policy](../CODE_SIGNING.md) is published and the application is next; see [Public release](#public-release).
-- winget listing: 0.1.34 is submitted and awaiting review. (Scoop works now through [Packstring/scoop-bucket](https://github.com/Packstring/scoop-bucket).)
+- winget listing: 0.1.36 is submitted and awaiting review. (Scoop works now through [Packstring/scoop-bucket](https://github.com/Packstring/scoop-bucket).)
 
 ## Stage 1: Stabilise (done)
 
