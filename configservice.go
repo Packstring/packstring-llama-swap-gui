@@ -330,7 +330,10 @@ func (c *ConfigService) save(text, baseHash string, force bool) (SaveResult, err
 // llama-swap reports a rejected hot reload there, while supervisor status and
 // model diagnostics cannot distinguish it from an ordinary stop or crash.
 func (c *ConfigService) watchForConfigRejection(backupID, currentHash string, seq int64, savedAt time.Time) {
-	if oplog == nil {
+	// Keep the store this watch started with, so swapping the global log
+	// (as tests do) can't leave the goroutine reading a nil store.
+	store := oplog
+	if store == nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -354,7 +357,7 @@ func (c *ConfigService) watchForConfigRejection(backupID, currentHash string, se
 		}()
 		for {
 			now := time.Now()
-			entries := oplog.Since(seq, logstore.Filter{Sources: []string{logstore.Proxy}})
+			entries := store.Since(seq, logstore.Filter{Sources: []string{logstore.Proxy}})
 			if message, ok := detectConfigRejection(entries, savedAt, now); ok {
 				emitConfigRejected(ConfigRejection{BackupID: backupID, CurrentHash: currentHash, Error: message})
 				return

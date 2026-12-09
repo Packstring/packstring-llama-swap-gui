@@ -66,7 +66,7 @@ func TestLogStreamCallsModelLineAfterSaving(t *testing.T) {
 }
 
 func TestHTTPLevel(t *testing.T) {
-	// Real llama-swap v274 request lines.
+	// Real llama-swap v274 request lines (unchanged in v279).
 	cases := map[string]string{
 		`[INFO] Request 127.0.0.1 "POST /v1/chat/completions HTTP/1.1" 200 777 "curl/8.23.0" 203.7136ms`:        logstore.Info,
 		`[INFO] Request 127.0.0.1 "GET /logs/stream/broken-test HTTP/1.1" 400 171 "Go-http-client/1.1" 0s`:      logstore.Warn,

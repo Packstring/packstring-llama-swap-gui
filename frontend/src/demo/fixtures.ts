@@ -165,7 +165,7 @@ export const backends = (): M.BackendView[] => [
 const rec = (i: number, model: string, client: string, status: number, secs: number, inT: number, outT: number, tps: number): M.HistoryRecord => ({
   key: `r${i}`, runId: 'demo', id: i, timestamp: ago(secs), src: 'proxy', client, clientLabel: client, model, task: 'chat', route: '/v1/chat/completions', requestPath: '/v1/chat/completions',
   status, durationMs: Math.round((outT / Math.max(tps, 1)) * 1000) + 300, captureId: '', hasCapture: false,
-  tokens: { cacheTokens: 0, draftTokens: 0, draftAcceptedTokens: 0, inputTokens: inT, outputTokens: outT, reasoningTokens: 0, promptTokensPerSecond: 1380, tokensPerSecond: tps },
+  tokens: { cacheTokens: 0, draftTokens: 0, draftAcceptedTokens: 0, draftRounds: 0, inputTokens: inT, outputTokens: outT, reasoningTokens: 0, promptTokensPerSecond: 1380, tokensPerSecond: tps },
 });
 export const history = (): M.HistoryPage => {
   const records = [

@@ -116,6 +116,33 @@ Config changes from the GUI must continue to go through the config preview and `
 
 Config import follows the same rule: it reads the selected source, reports schema and model-parse findings, and sends the source text through `ConfigService.Save` only after the user reviews the diff. The source file must never be moved or rewritten. Adoption metadata belongs in Packstring settings, not in llama-swap's YAML, so adopting a model cannot silently alter its command. The first time adoption runs, every model already in `config.yaml` is marked adopted, so upgrading never takes forms away from existing models; only models brought in by a later import start unadopted.
 
+## llama-swap compatibility test
+
+The opt-in `llamaswap_integration` test starts the supplied binary on loopback, builds its fake upstream helper into `.gotmp`, and drives Packstring's real supervisor, lanes, logs, history, performance, config-preview, and swap-client code. It uses ports 18277 for v277 and 18279 for v279. It never talks to a llama-swap you already run, as long as that one doesn't use those ports, and it always uses a local supervisor, even when the Packstring Windows service is installed.
+
+Run the fake-upstream suite against both supported versions from the repository root:
+
+```bash
+mkdir -p .gotmp/tmp .gocache
+PACKSTRING_LLAMASWAP_BIN=/path/to/llama-swap-v277/llama-swap \
+  CGO_ENABLED=0 GOTMPDIR="$PWD/.gotmp/tmp" TMPDIR="$PWD/.gotmp/tmp" GOCACHE="$PWD/.gocache" \
+  go test -tags 'llamaswap_integration purego' -run TestLlamaSwapCompatibility -count=1 -v .
+PACKSTRING_LLAMASWAP_BIN=/path/to/llama-swap-v279/llama-swap \
+  CGO_ENABLED=0 GOTMPDIR="$PWD/.gotmp/tmp" TMPDIR="$PWD/.gotmp/tmp" GOCACHE="$PWD/.gocache" \
+  go test -tags 'llamaswap_integration purego' -run TestLlamaSwapCompatibility -count=1 -v .
+```
+
+On Windows, in PowerShell (use the `llama-swap.exe` from each release's `windows_amd64` zip):
+
+```powershell
+New-Item -ItemType Directory -Force .gotmp\tmp, .gocache | Out-Null
+$env:CGO_ENABLED = '0'; $env:GOTMPDIR = "$PWD\.gotmp\tmp"; $env:TMP = "$PWD\.gotmp\tmp"; $env:GOCACHE = "$PWD\.gocache"
+$env:PACKSTRING_LLAMASWAP_BIN = 'C:\path\to\llama-swap-v279\llama-swap.exe'
+go test -tags 'llamaswap_integration purego' -run TestLlamaSwapCompatibility -count=1 -v .
+```
+
+To run the optional real CPU check, add `PACKSTRING_LLAMA_SERVER` and `PACKSTRING_TEST_GGUF` to the v279 command. The test itself supplies `--device none -ngl 0 --ctx-size 2048 --parallel 1 -t 6`, limits requests to two output tokens, and checks performance plus `-lv 4` memory parsing. Keep the test opt-in: normal tests and CI do not need a llama-swap binary or a 7 GB model. After a run, verify that no test process remains with `pgrep -af llama-` (on Windows, `Get-Process llama-swap, fake-upstream`); only the user's service processes may remain.
+
 ## Repo metadata
 
 Use these values for the public [`Packstring/packstring-llama-swap-gui`](https://github.com/Packstring/packstring-llama-swap-gui) repository:

@@ -34,3 +34,7 @@ Thumbs.db
 
 # UI screenshots from scripts/ui-screenshots.ps1
 ui-screenshots/
+
+# llama-swap integration test scratch (docs/MAINTAINING.md)
+.gotmp/
+.gocache/

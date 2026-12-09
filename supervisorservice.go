@@ -271,7 +271,7 @@ func normalizeVersion(version string) string {
 }
 
 func versionWarning(version string) string {
-	want := strings.TrimPrefix(configstore.SchemaVersion, "v")
+	want := strings.TrimPrefix(configstore.MinLlamaSwapVersion, "v")
 	got := strings.TrimPrefix(strings.TrimSpace(version), "v")
 	// Compare the leading number only, so "274.1", "274-rc1" or "274-g3a2b1c"
 	// still count as 274.
@@ -283,7 +283,7 @@ func versionWarning(version string) string {
 	if err != nil || minErr != nil || actual >= minimum {
 		return ""
 	}
-	return fmt.Sprintf("older than supported schema %s; update llama-swap", configstore.SchemaVersion)
+	return fmt.Sprintf("older than the oldest tested llama-swap (%s); update llama-swap", configstore.MinLlamaSwapVersion)
 }
 
 func (s *SupervisorService) emit() {

@@ -33,5 +33,5 @@ The main components, for a quick overview (the generated file is the complete li
 | github.com/modern-go/concurrent, github.com/modern-go/reflect2 (via gguf-parser-go) | Apache-2.0 |
 | github.com/smallnest/ringbuffer (via gguf-parser-go) | MIT |
 | gonum.org/v1/gonum (via gguf-parser-go) | BSD-3-Clause |
-| llama-swap config-schema.json and example config (vendored in internal/configstore, v274) | MIT |
+| llama-swap config-schema.json and example config (vendored in internal/configstore, v279) | MIT |
 | Inter font (frontend/public/Inter-Medium.ttf) | SIL Open Font License 1.1 (see `frontend/Inter Font License.txt`) |
