@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Clipboard, Events } from '@wailsio/runtime';
-  import { ExploreService, InstallerService, LANService, SupervisorService, UIService } from '../bindings/github.com/packstring/packstring';
-  import type { FirewallInfo, InstallInfo, LANInterface, LANKeyInfo, LANStatus, Settings, SupervisorInfo } from '../bindings/github.com/packstring/packstring/models';
+  import { ExploreService, InstallerService, LANService, SupervisorService, UIService, UpdateService } from '../bindings/github.com/packstring/packstring';
+  import type { FirewallInfo, InstallInfo, LANInterface, LANKeyInfo, LANStatus, Settings, SupervisorInfo, UpdateInfo } from '../bindings/github.com/packstring/packstring/models';
   import { SupervisorStatus } from '../bindings/events';
 
   // installInfo is App's copy; onInstallChange asks App to reload it after a change here.
@@ -24,6 +24,8 @@
   let lanNotice = $state(''); // e.g. sharing turned off by revoking the last key
   let version = $state('dev');
   let installError = $state('');
+  let updateInfo = $state<UpdateInfo | null>(null);
+  let updateBusy = $state(false);
 
   const serviceInstalled = $derived(info?.serviceInstalled ?? false);
   const versionLabel = (value: string) => value && /^v/i.test(value) ? value : `v${value}`;
@@ -35,13 +37,16 @@
       refreshLAN();
     });
     UIService.Version().then((v) => (version = v));
+    refreshUpdateInfo();
     const off = Events.On(SupervisorStatus, (e) => (info = e.data));
     const t = setInterval(() => {
       if (active) refreshQueue();
     }, 1500);
+    const updateTimer = setInterval(refreshUpdateInfo, 5000);
     return () => {
       off();
       clearInterval(t);
+      clearInterval(updateTimer);
       window.clearTimeout(copyTimeout);
     };
   });
@@ -96,8 +101,41 @@
     if (!actionError) {
       await refreshLAN();
       generatedKey = '';
+      try { updateInfo = await UpdateService.Info(); } catch { /* keep the settings save successful */ }
     }
   }
+
+  async function checkForUpdate() {
+    updateBusy = true;
+    try {
+      updateInfo = await UpdateService.CheckNow();
+    } catch {
+      /* release checks never turn network failures into Settings errors */
+    } finally {
+      updateBusy = false;
+    }
+  }
+
+  // Saved on its own: the toggle sits outside the card whose Save button
+  // applies llama-swap changes.
+  async function toggleUpdateCheck() {
+    if (!settings) return;
+    updateBusy = true;
+    try {
+      updateInfo = await UpdateService.SetEnabled(settings.updateCheckEnabled);
+    } catch (e) {
+      settings.updateCheckEnabled = !settings.updateCheckEnabled;
+      actionError = String(e);
+    } finally {
+      updateBusy = false;
+    }
+  }
+
+  async function refreshUpdateInfo() {
+    try { updateInfo = await UpdateService.Info(); } catch { /* keep the last status */ }
+  }
+
+  const checkedText = (value: string) => value ? new Date(value).toLocaleString() : 'Not checked yet';
 
   async function installService() {
     await run(SupervisorService.InstallService);
@@ -371,6 +409,21 @@
   {/if}
 </section>
 
+<section class="card update-card">
+  <div class="card-head">
+    <div>
+      <h2>Packstring updates</h2>
+      <p>Check the public GitHub release record for a newer Packstring version. This is off by default.</p>
+    </div>
+    {#if settings}<label class="check"><input type="checkbox" bind:checked={settings.updateCheckEnabled} onchange={toggleUpdateCheck} disabled={updateBusy} /> Check for new releases</label>{/if}
+  </div>
+  <div class="inline-action">
+    <span class="muted small">Last checked: {checkedText(updateInfo?.lastCheckedAt ?? '')}</span>
+    <button disabled={updateBusy} onclick={checkForUpdate}>{updateBusy ? 'Checking…' : 'Check now'}</button>
+  </div>
+  {#if updateInfo?.available}<p class="small ok">Packstring {updateInfo.version} is available. See the update badge in the sidebar.</p>{/if}
+</section>
+
 <section class="card share-card">
   <div class="card-head">
     <div>
@@ -527,7 +580,7 @@
 </section>
 
 <style>
-  .settings-card, .share-card, .installation-card, .about-card { display: grid; gap: var(--sp-3); }
+  .settings-card, .update-card, .share-card, .installation-card, .about-card { display: grid; gap: var(--sp-3); }
   .settings-grid, .lan-grid { display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-3); }
   .settings-grid label, .lan-grid label { display: grid; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
   .settings-grid .wide { grid-column: 1 / -1; }

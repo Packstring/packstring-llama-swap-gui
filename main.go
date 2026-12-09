@@ -142,6 +142,7 @@ func main() {
 	remoteSvc := NewRemoteHostsService()
 	catalogSvc := NewCatalogService(lanesSvc, lanSvc, settings, remoteSvc, sup)
 	companionSvc := NewCompanionService(sup, lanesSvc, cfgSvc, catalogSvc)
+	updateSvc := NewUpdateService(settings)
 
 	app := application.New(application.Options{
 		Name:        appName,
@@ -168,6 +169,7 @@ func main() {
 			application.NewService(catalogSvc),
 			application.NewService(companionSvc),
 			application.NewService(powerSvc),
+			application.NewService(updateSvc),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
