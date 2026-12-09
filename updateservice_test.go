@@ -130,3 +130,33 @@ func TestGitHubReleaseFetcherUsesPackstringUserAgentAndNoAuth(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSetEnabledSavesOnlyTheToggle(t *testing.T) {
+	f := &fakeReleaseFetcher{}
+	s := newTestUpdateService(t, f)
+	if _, err := s.settings.update(func(set *Settings) { set.LlamaSwapPath = `C:\saved\llama-swap.exe` }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	set := s.settings.get()
+	if !set.UpdateCheckEnabled || set.LlamaSwapPath != `C:\saved\llama-swap.exe` {
+		t.Fatalf("SetEnabled changed more than the toggle: %+v", set)
+	}
+	if f.calls != 1 {
+		t.Fatalf("turning on with no previous check made %d requests, want 1", f.calls)
+	}
+	if _, err := s.SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if f.calls != 1 {
+		t.Fatalf("re-enabling within a day made %d requests, want 1", f.calls)
+	}
+	if s.settings.get().UpdateCheckEnabled != true {
+		t.Fatal("toggle not saved")
+	}
+}

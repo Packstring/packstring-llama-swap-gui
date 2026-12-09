@@ -51,6 +51,7 @@ const fixtures: Record<string, (...args: any[]) => unknown> = {
   'UpdateService.Info': () => ({ enabled: true, available: true, version: 'v0.9.1', releaseUrl: 'https://github.com/Packstring/packstring-llama-swap-gui/releases/tag/v0.9.1', packageManager: 'Scoop', command: 'scoop update packstring', lastCheckedAt: new Date(Date.now() - 3600_000).toISOString() }),
   'UpdateService.CheckNow': () => ({ enabled: true, available: true, version: 'v0.9.1', releaseUrl: 'https://github.com/Packstring/packstring-llama-swap-gui/releases/tag/v0.9.1', packageManager: 'Scoop', command: 'scoop update packstring', lastCheckedAt: new Date().toISOString() }),
   'UpdateService.Dismiss': () => undefined,
+  'UpdateService.SetEnabled': (enabled: boolean) => ({ enabled, available: enabled, version: 'v0.9.1', releaseUrl: 'https://github.com/Packstring/packstring-llama-swap-gui/releases/tag/v0.9.1', packageManager: 'Scoop', command: 'scoop update packstring', lastCheckedAt: new Date().toISOString() }),
   'RemoteHostsService.List': () => [{ id: 'workstation', label: 'Workstation', sshHost: 'workstation', address: 'workstation.local' }],
   'RemoteHostsService.Snapshot': F.remoteSnapshot,
   'UIService.Zoom': () => 1,

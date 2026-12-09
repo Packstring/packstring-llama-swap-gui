@@ -116,6 +116,21 @@
     }
   }
 
+  // Saved on its own: the toggle sits outside the card whose Save button
+  // applies llama-swap changes.
+  async function toggleUpdateCheck() {
+    if (!settings) return;
+    updateBusy = true;
+    try {
+      updateInfo = await UpdateService.SetEnabled(settings.updateCheckEnabled);
+    } catch (e) {
+      settings.updateCheckEnabled = !settings.updateCheckEnabled;
+      actionError = String(e);
+    } finally {
+      updateBusy = false;
+    }
+  }
+
   async function refreshUpdateInfo() {
     try { updateInfo = await UpdateService.Info(); } catch { /* keep the last status */ }
   }
@@ -400,7 +415,7 @@
       <h2>Packstring updates</h2>
       <p>Check the public GitHub release record for a newer Packstring version. This is off by default.</p>
     </div>
-    {#if settings}<label class="check"><input type="checkbox" bind:checked={settings.updateCheckEnabled} /> Check for new releases</label>{/if}
+    {#if settings}<label class="check"><input type="checkbox" bind:checked={settings.updateCheckEnabled} onchange={toggleUpdateCheck} disabled={updateBusy} /> Check for new releases</label>{/if}
   </div>
   <div class="inline-action">
     <span class="muted small">Last checked: {checkedText(updateInfo?.lastCheckedAt ?? '')}</span>

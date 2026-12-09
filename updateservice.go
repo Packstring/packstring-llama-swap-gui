@@ -204,6 +204,22 @@ func (s *UpdateService) check(ctx context.Context, force bool) UpdateInfo {
 	return s.Info()
 }
 
+// SetEnabled saves only the opt-in toggle, so turning it on or off never
+// applies other unsaved Settings edits. Turning it on runs a check if one is
+// due; the daily limit still applies.
+func (s *UpdateService) SetEnabled(enabled bool) (UpdateInfo, error) {
+	if s.settings == nil {
+		return s.Info(), nil
+	}
+	if _, err := s.settings.update(func(set *Settings) { set.UpdateCheckEnabled = enabled }); err != nil {
+		return s.Info(), err
+	}
+	if enabled {
+		return s.checkDue(context.Background()), nil
+	}
+	return s.Info(), nil
+}
+
 // Dismiss hides the currently offered version until a different release is
 // found.
 func (s *UpdateService) Dismiss() error {
