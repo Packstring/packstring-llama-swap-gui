@@ -7,6 +7,7 @@
   import { ConfigChanged } from '../bindings/events';
   import { guardSave } from './saveGuardState.svelte';
   import { monaco, setupMonaco, CONFIG_URI, prefersDark } from './editor/monaco';
+  import { onThemeChange } from './theme';
   import ConfigDiff from './ConfigDiff.svelte';
 
   let host: HTMLDivElement;
@@ -346,14 +347,12 @@
         externalChange = true;
       }
     });
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onTheme = () => monaco.editor.setTheme(mq.matches ? 'vs-dark' : 'vs');
-    mq.addEventListener('change', onTheme);
+    const offTheme = onThemeChange((dark) => monaco.editor.setTheme(dark ? 'vs-dark' : 'vs'));
 
     return () => {
       disposed = true;
       off();
-      mq.removeEventListener('change', onTheme);
+      offTheme();
       editor?.dispose();
       model?.dispose();
       if (diffResolve) finishDiff(false);

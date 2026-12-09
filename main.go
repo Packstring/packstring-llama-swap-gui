@@ -193,11 +193,17 @@ func main() {
 		Height:           winHeight,
 		MinWidth:         winMinWidth,
 		MinHeight:        winMinHeight,
-		BackgroundColour: application.NewRGB(16, 17, 22),
+		BackgroundColour: uiSvc.windowBackground(),
+		Windows:          application.WindowsWindow{Theme: uiSvc.windowTheme()},
 		URL:              "/" + os.Getenv("PACKSTRING_OPEN"), // e.g. "#config" (dev aid)
 		Zoom:             uiSvc.Zoom(),                       // saved text size
 	})
 	uiSvc.window = window
+	// The window starts with a fixed title bar theme, so follow Windows here
+	// when the appearance is System.
+	app.Event.OnApplicationEvent(events.Windows.SystemThemeChanged, func(*application.ApplicationEvent) {
+		uiSvc.applyTitleBar()
+	})
 	// Closing the window hides it; Quit lives in the tray menu.
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()

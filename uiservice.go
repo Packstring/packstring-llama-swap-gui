@@ -56,6 +56,82 @@ func (u *UIService) ZoomBy(steps int) (float64, error) {
 	return u.setZoom(u.Zoom() + float64(steps)*zoomStep)
 }
 
+// Appearance choices. The saved value for themeSystem is "", so older
+// settings files keep following Windows.
+const (
+	themeSystem = "system"
+	themeLight  = "light"
+	themeDark   = "dark"
+)
+
+func normalizeTheme(t string) string {
+	switch t {
+	case themeLight, themeDark:
+		return t
+	}
+	return themeSystem
+}
+
+// Theme returns the saved appearance: "system", "light" or "dark".
+func (u *UIService) Theme() string { return normalizeTheme(u.st.get().Theme) }
+
+// SetTheme saves the appearance and updates the window title bar; it returns
+// the value used. The page applies its own colours.
+func (u *UIService) SetTheme(theme string) (string, error) {
+	theme = normalizeTheme(theme)
+	if theme != u.Theme() {
+		saved := theme
+		if saved == themeSystem {
+			saved = ""
+		}
+		if _, err := u.st.update(func(set *Settings) { set.Theme = saved }); err != nil {
+			return u.Theme(), err
+		}
+	}
+	u.applyTitleBar()
+	return theme, nil
+}
+
+// darkNow reports whether the saved appearance currently means dark.
+func (u *UIService) darkNow() bool {
+	switch u.Theme() {
+	case themeDark:
+		return true
+	case themeLight:
+		return false
+	}
+	return systemDarkMode()
+}
+
+// windowBackground is the colour shown before the page paints, so a light
+// theme doesn't open with a dark flash (or the other way round).
+func (u *UIService) windowBackground() application.RGBA {
+	if u.darkNow() {
+		return application.NewRGB(15, 17, 21) // --bg, dark
+	}
+	return application.NewRGB(244, 246, 248) // --bg, light
+}
+
+// windowTheme fixes the title bar to the current appearance. Packstring
+// tracks Windows itself (see applyTitleBar), so Wails never has to.
+func (u *UIService) windowTheme() application.Theme {
+	if u.darkNow() {
+		return application.Dark
+	}
+	return application.Light
+}
+
+// applyTitleBar matches the title bar to the appearance. Call it after a
+// change and when Windows switches between light and dark.
+func (u *UIService) applyTitleBar() {
+	if u.window == nil {
+		return
+	}
+	dark := u.darkNow()
+	w := u.window
+	application.InvokeAsync(func() { setTitleBarDark(w, dark) })
+}
+
 // ReadmeImages reports whether README images should be loaded.
 func (u *UIService) ReadmeImages() bool { return !u.st.get().HideReadmeImages }
 

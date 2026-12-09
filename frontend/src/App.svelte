@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { setThemePref, themePref, type ThemePref } from './theme';
   import { Events } from '@wailsio/runtime';
   import LlamaSwapPanel from './LlamaSwapPanel.svelte';
   import ConfigPage from './ConfigPage.svelte';
@@ -168,12 +169,32 @@
       /* keep the current size */
     }
   }
+  // ---- Appearance: System / Light / Dark, saved in settings ---------------
+  let theme = $state<ThemePref>(themePref());
+  const themes: { value: ThemePref; label: string; icon: string }[] = [
+    { value: 'system', label: 'Follow Windows', icon: 'M2.5 3.5h11v7h-11zM6 13.5h4M8 10.5v3' },
+    { value: 'light', label: 'Light', icon: 'M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1' },
+    { value: 'dark', label: 'Dark', icon: 'M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5z' },
+  ];
+  // Apply at once, then save; if saving fails the choice still holds until restart.
+  async function chooseTheme(value: ThemePref) {
+    theme = value;
+    setThemePref(value);
+    try {
+      await UIService.SetTheme(value);
+    } catch {
+      /* keep the choice for this session */
+    }
+  }
+
   onMount(() => {
     const off = Events.On(ConfigRejected, (e) => {
       rejection = e.data;
       rollbackError = '';
     });
     UIService.Zoom().then((z) => (zoom = z)).catch(() => {});
+    // settings.json wins over the cached copy
+    UIService.Theme().then((t) => { theme = t as ThemePref; setThemePref(t); }).catch(() => {});
     refreshInstallInfo();
     refreshHosts();
     const hostTimer = setInterval(refreshHosts, 15000);
@@ -290,7 +311,14 @@
     {/if}
   </nav>
   <div class="sidebar-foot">
-    <div class="zoom" role="group" aria-label="Text size">
+    <div class="seg theme" role="group" aria-label="Appearance">
+      {#each themes as t (t.value)}
+        <button class:on={theme === t.value} aria-pressed={theme === t.value} title={t.label} aria-label={t.label} onclick={() => chooseTheme(t.value)}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d={t.icon} /></svg>
+        </button>
+      {/each}
+    </div>
+    <div class="seg zoom" role="group" aria-label="Text size">
       <button onclick={() => zoomBy(-1)} disabled={zoom <= 0.5} title="Smaller text (Ctrl+−)" aria-label="Smaller text">A−</button>
       <button class="pct" onclick={() => zoomBy(0)} title="Reset text size (Ctrl+0)">{Math.round(zoom * 100)}%</button>
       <button onclick={() => zoomBy(1)} disabled={zoom >= 2} title="Larger text (Ctrl++)" aria-label="Larger text">A+</button>
@@ -436,11 +464,14 @@
   .nav-item svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
   .nav-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hosts { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
-  .sidebar-foot { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
-  .zoom { display: flex; align-items: center; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
-  .zoom button { flex: 1; border: none; border-radius: 0; padding: 3px 6px; background: none; color: var(--muted); font-size: var(--fs-sm); }
-  .zoom button:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
-  .zoom .pct { font-variant-numeric: tabular-nums; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+  .sidebar-foot { display: grid; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+  .seg { display: flex; align-items: center; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+  .seg button { flex: 1; display: grid; place-items: center; border: none; border-radius: 0; padding: 3px 6px; background: none; color: var(--muted); font-size: var(--fs-sm); }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
+  .seg button.on { color: var(--accent); background: var(--accent-soft); }
+  .seg svg { width: 14px; height: 14px; margin: 2px 0; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .zoom .pct { font-variant-numeric: tabular-nums; }
 
   /* Narrow windows: the sidebar becomes an icon rail; titles stay as tooltips. */
   @media (max-width: 900px) {
@@ -450,8 +481,9 @@
     .brand-name, .badge.preview, .nav-text { display: none; }
     .nav-label { height: 1px; padding: 0; margin: 2px 6px 4px; overflow: hidden; color: transparent; background: var(--border); }
     .nav-item { justify-content: center; padding: 7px 0; }
-    .zoom { flex-direction: column; }
-    .zoom .pct { border: none; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+    .seg { flex-direction: column; }
+    .seg button { width: 100%; }
+    .seg button + button { border-left: none; border-top: 1px solid var(--border); }
   }
 
   main { width: 100%; max-width: 1100px; margin: 0 auto; padding: var(--sp-5) var(--sp-5) var(--sp-6); display: grid; gap: var(--sp-4); align-content: start; }

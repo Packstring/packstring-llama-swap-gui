@@ -16,7 +16,8 @@ A sidebar on the left groups the pages by task:
 | Configure | Config, Settings |
 | Hosts | This PC and each paired host (shown once a host is paired) |
 
-Text size controls sit at the bottom. Below 900px wide the sidebar becomes
+The appearance buttons (System, Light, Dark) and the text size controls sit
+at the bottom. Below 900px wide the sidebar becomes
 an icon rail, with each page's name as its tooltip. Choosing a page always
 shows this PC; choosing a paired host shows its read-only view. `#lanes`,
 `#models`, `#performance` and the other page names in the URL open that page
@@ -29,8 +30,15 @@ at start; `#settings` opens Settings; `#host:<id>` opens a paired host (`#host:w
 - Colours come from the app icon: a blue accent (`#2f6fde` light,
   `#5b93f5` dark) on neutral greys, with the gold string colour kept for the
   brand mark only.
-- Light and dark themes follow Windows (`prefers-color-scheme`). Every colour
-  is a token, so a page that uses tokens gets both themes for free.
+- Light and dark themes: the buttons at the bottom of the sidebar offer
+  System (follow Windows' app colour mode), Light or Dark, saved as `theme` in
+  `settings.json`. [`theme.ts`](../../frontend/src/theme.ts) sets
+  `<html data-theme="light|dark">`, and `app.css` keys the dark tokens off
+  it, so pages never query `prefers-color-scheme` themselves. Every colour is
+  a token, so a page that uses tokens gets both themes for free. Code that
+  can't use tokens (Monaco, canvas) reads `isDark()` and listens with
+  `onThemeChange()`. Go fixes the window title bar to match and follows
+  Windows itself in System mode.
 
 ## Tokens
 
