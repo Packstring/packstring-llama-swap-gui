@@ -3,13 +3,14 @@ import { expect, openDemo, test } from './fixtures';
 test('config changes are reviewed in a diff before saving', async ({ page }) => {
   await openDemo(page, 'config');
   await expect(page.getByText('C:\\Packstring\\config.yaml', { exact: true }).first()).toBeVisible();
-  // CodeMirror's own content element is the text box inside the labelled region.
-  const editor = page.getByRole('region', { name: 'Configuration editor' }).getByRole('textbox');
+  // Monaco's input textarea sits under its rendered lines, so click the
+  // editor surface and type with the keyboard.
+  const editor = page.getByRole('region', { name: 'Configuration editor' });
   await expect(editor).toBeVisible();
   await editor.click();
-  await editor.press('Control+End');
-  await editor.press('Enter');
-  await editor.pressSequentially('# e2e preview');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('# e2e preview');
 
   const save = page.getByRole('button', { name: 'Save', exact: true });
   await expect(save).toBeEnabled();
