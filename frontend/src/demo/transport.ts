@@ -101,7 +101,11 @@ const fixtures: Record<string, (...args: any[]) => unknown> = {
   'UIService.Version': () => 'v0.9.0-demo',
   'UIService.ReadmeImages': () => true,
   'UIService.Theme': () => localStorage.getItem('packstring-theme') ?? 'system',
-  'UIService.SetTheme': (theme: string) => theme,
+  // Stands in for settings.json, which the real UIService writes.
+  'UIService.SetTheme': (theme: string) => {
+    localStorage.setItem('packstring-theme', theme);
+    return theme;
+  },
   'LANService.Status': () => ({ running: false, url: '', error: '', usage: [{ keyId: 'k1', label: 'Laptop', day: '2026-12-01', requests: 12, promptTokens: 1200, generatedTokens: 800, models: [{ model: 'qwen', requests: 8, promptTokens: 900, generatedTokens: 600 }, { model: 'embed', requests: 4, promptTokens: 300, generatedTokens: 200 }] }] }),
   'LANService.ListKeys': () => [{ id: 'k1', label: 'Laptop', last4: 'q7Rz', priority: 'normal', maxInFlight: 2, tokensPerDay: 0, requestsPerMinute: 0, concurrentRequests: 0 }],
   'LANService.FirewallStatus': () => true,
