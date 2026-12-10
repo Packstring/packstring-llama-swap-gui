@@ -391,7 +391,7 @@
   {#if status}<p class="muted small">{status}</p>{/if}
 
   <div class="layout">
-    <div class="editor" bind:this={host}></div>
+    <div class="editor" role="region" aria-label="Configuration editor" bind:this={host}></div>
 
     <aside>
       <h3 class="first">Problems {problems.length ? `(${problems.length})` : ''}</h3>

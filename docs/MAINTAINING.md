@@ -118,6 +118,10 @@ Config changes from the GUI must continue to go through the config preview and `
 
 Config import follows the same rule: it reads the selected source, reports schema and model-parse findings, and sends the source text through `ConfigService.Save` only after the user reviews the diff. The source file must never be moved or rewritten. Adoption metadata belongs in Packstring settings, not in llama-swap's YAML, so adopting a model cannot silently alter its command. The first time adoption runs, every model already in `config.yaml` is marked adopted, so upgrading never takes forms away from existing models; only models brought in by a later import start unadopted.
 
+## UI tests
+
+The Playwright suite in `frontend/e2e` drives the fixture-backed demo: every sidebar page, the theme and text-size controls, a model card's load and unload, and the config editor's review-before-save diff. Any browser console error fails a test. From `frontend`, run `npx playwright install chromium` once, then `npm run e2e`; it starts its own demo server on port 9247 (with the generated bindings in place, as for `npm run demo`). CI runs it on a GitHub-hosted Ubuntu runner whenever `frontend/` changes, and keeps the traces and screenshots of a failed run as the `playwright-artifacts` artifact. A suite against the `-tags server` build is still to come.
+
 ## llama-swap compatibility test
 
 The opt-in `llamaswap_integration` test starts the supplied binary on loopback, builds its fake upstream helper into `.gotmp`, and drives Packstring's real supervisor, lanes, logs, history, performance, config-preview, and swap-client code. It uses ports 18277 for v277 and 18279 for v279. It never talks to a llama-swap you already run, as long as that one doesn't use those ports, and it always uses a local supervisor, even when the Packstring Windows service is installed.

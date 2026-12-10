@@ -197,7 +197,7 @@ Start with [#25](https://github.com/Packstring/packstring-llama-swap-gui/issues/
 |---|---|---|---|---|
 | [#25](https://github.com/Packstring/packstring-llama-swap-gui/issues/25) | Install and update llama-swap from Packstring: verified download, backup, update through the service, automatic rollback | M | P1 (first) | Done in code; pending a real Windows service check |
 | [#27](https://github.com/Packstring/packstring-llama-swap-gui/issues/27) | First-run guide: from nothing to a first answer | M | P1 | Planned; needs [#25](https://github.com/Packstring/packstring-llama-swap-gui/issues/25) |
-| [#26](https://github.com/Packstring/packstring-llama-swap-gui/issues/26) | End-to-end UI tests on the demo and server builds | M | P1 | Planned |
+| [#26](https://github.com/Packstring/packstring-llama-swap-gui/issues/26) | End-to-end UI tests on the demo and server builds | M | P1 | Demo suite done; server suite still to come |
 | [#28](https://github.com/Packstring/packstring-llama-swap-gui/issues/28) | Opt-in check for new Packstring releases | S | P2 | Done 2026-12-10 |
 | [#29](https://github.com/Packstring/packstring-llama-swap-gui/issues/29) | Windows notifications for crashes and warnings | S | P2 | Planned |
 | [#30](https://github.com/Packstring/packstring-llama-swap-gui/issues/30) | Accessibility pass in both themes | S–M | P2 | Planned; uses [#26](https://github.com/Packstring/packstring-llama-swap-gui/issues/26) |

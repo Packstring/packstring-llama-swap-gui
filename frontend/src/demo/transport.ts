@@ -5,10 +5,38 @@ import { setTransport, objectNames } from '@wailsio/runtime';
 import methods from 'virtual:demo-methods';
 import * as F from './fixtures';
 
+let demoLanes = F.lanes();
+let demoConfigText = F.configText;
+
+function demoConfigView() {
+  const view = F.configView();
+  return { ...view, doc: { ...view.doc, text: demoConfigText } };
+}
+
+function setDemoModelState(id: string, state: string) {
+  for (const lane of demoLanes.lanes ?? []) {
+    const model = lane.models?.find((candidate) => candidate.id === id);
+    if (model) {
+      model.state = state;
+      model.loadStage = state === 'starting' ? 'loading-weights' : state === 'ready' ? 'ready' : '';
+      return;
+    }
+  }
+  for (const model of demoLanes.split ?? []) {
+    if (model.id === id) {
+      model.state = state;
+      model.loadStage = state === 'starting' ? 'loading-weights' : state === 'ready' ? 'ready' : '';
+      return;
+    }
+  }
+}
+
 const fixtures: Record<string, (...args: any[]) => unknown> = {
   'GPUService.List': () => F.gpus,
   'GPUService.Sample': F.samples,
-  'LanesService.Get': F.lanes,
+  'LanesService.Get': () => demoLanes,
+  'LanesService.Load': (id: string) => setDemoModelState(id, 'starting'),
+  'LanesService.Unload': (id: string) => setDemoModelState(id, 'stopped'),
   'LanesService.Busy': () => [{ id: 'qwen3-30b-a3b', name: 'Qwen3 30B A3B', requests: 1, unknown: false }],
   'LanesService.RunningIDs': () => ['qwen3-30b-a3b', 'gemma-3-12b'],
   'PerfService.Get': F.perf,
@@ -42,7 +70,11 @@ const fixtures: Record<string, (...args: any[]) => unknown> = {
   'ExploreService.Downloads': F.exploreDownloads,
   'ExploreService.Detail': F.exploreDetail,
   'ExploreService.Readme': () => F.exploreReadme,
-  'ConfigService.Load': F.configView,
+  'ConfigService.Load': demoConfigView,
+  'ConfigService.Save': (text: string) => {
+    demoConfigText = text;
+    return { saved: true, conflict: false, problems: [], backupId: 'demo-backup', view: demoConfigView() };
+  },
   'ConfigService.ImportConfig': F.configImport,
   'ConfigService.Validate': () => [],
   'ConfigService.History': () => [],
@@ -59,11 +91,16 @@ const fixtures: Record<string, (...args: any[]) => unknown> = {
   'UpdateService.SetEnabled': (enabled: boolean) => ({ enabled, available: enabled, version: 'v0.9.1', releaseUrl: 'https://github.com/Packstring/packstring-llama-swap-gui/releases/tag/v0.9.1', packageManager: 'Scoop', command: 'scoop update packstring', lastCheckedAt: new Date().toISOString() }),
   'RemoteHostsService.List': () => [{ id: 'workstation', label: 'Workstation', sshHost: 'workstation', address: 'workstation.local' }],
   'RemoteHostsService.Snapshot': F.remoteSnapshot,
-  'UIService.Zoom': () => 1,
-  'UIService.ZoomBy': () => 1,
+  'UIService.Zoom': () => Number(localStorage.getItem('packstring-demo-zoom') ?? '1'),
+  'UIService.ZoomBy': (steps: number) => {
+    const current = Number(localStorage.getItem('packstring-demo-zoom') ?? '1');
+    const next = steps === 0 ? 1 : Math.max(0.5, Math.min(2, Math.round((current + steps * 0.1) * 10) / 10));
+    localStorage.setItem('packstring-demo-zoom', String(next));
+    return next;
+  },
   'UIService.Version': () => 'v0.9.0-demo',
   'UIService.ReadmeImages': () => true,
-  'UIService.Theme': () => 'system',
+  'UIService.Theme': () => localStorage.getItem('packstring-theme') ?? 'system',
   'UIService.SetTheme': (theme: string) => theme,
   'LANService.Status': () => ({ running: false, url: '', error: '', usage: [{ keyId: 'k1', label: 'Laptop', day: '2026-12-01', requests: 12, promptTokens: 1200, generatedTokens: 800, models: [{ model: 'qwen', requests: 8, promptTokens: 900, generatedTokens: 600 }, { model: 'embed', requests: 4, promptTokens: 300, generatedTokens: 200 }] }] }),
   'LANService.ListKeys': () => [{ id: 'k1', label: 'Laptop', last4: 'q7Rz', priority: 'normal', maxInFlight: 2, tokensPerDay: 0, requestsPerMinute: 0, concurrentRequests: 0 }],

@@ -5,6 +5,8 @@ dist/
 frontend/dist/
 frontend/node_modules/
 frontend/bindings/
+frontend/test-results/
+frontend/playwright-report/
 
 # Go
 *.exe
