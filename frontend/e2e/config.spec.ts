@@ -2,7 +2,7 @@ import { expect, openDemo, test } from './fixtures';
 
 test('config changes are reviewed in a diff before saving', async ({ page }) => {
   await openDemo(page, 'config');
-  await expect(page.getByText('C:\\Packstring\\config.yaml', { exact: true })).toBeVisible();
+  await expect(page.getByText('C:\\Packstring\\config.yaml', { exact: true }).first()).toBeVisible();
   // CodeMirror's own content element is the text box inside the labelled region.
   const editor = page.getByRole('region', { name: 'Configuration editor' }).getByRole('textbox');
   await expect(editor).toBeVisible();

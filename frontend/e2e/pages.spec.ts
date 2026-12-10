@@ -3,7 +3,7 @@ import { expect, openDemo, test } from './fixtures';
 test('GPU lanes renders its main content', async ({ page }) => {
   await openDemo(page, 'lanes');
   await expect(page.getByRole('heading', { name: 'GPU lanes', level: 1 })).toBeVisible();
-  await expect(page.getByText('AMD Radeon RX 7900 XTX', { exact: true })).toBeVisible();
+  await expect(page.getByText('AMD Radeon RX 7900 XTX', { exact: true }).first()).toBeVisible();
 });
 
 test('llama-swap renders its main content', async ({ page }) => {
