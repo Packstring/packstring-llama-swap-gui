@@ -189,7 +189,7 @@ Stages 1 to 7 made Packstring capable. The first hour and keeping things current
 - **llama-swap.** It has to be installed and upgraded by hand.
 - **Updates.** Packstring never says when a new version exists.
 - **First run.** The first-run card stops after installing Packstring itself.
-- **Finding your way.** Nothing introduces the nine pages.
+- **Finding your way.** Nothing introduces the ten pages.
 - **UI checks.** The pages are only checked by eye.
 
 Start with [#25](https://github.com/Packstring/packstring-llama-swap-gui/issues/25); the first-run guide builds on it, and the UI tests can run alongside.
