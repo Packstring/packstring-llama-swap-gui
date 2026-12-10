@@ -189,6 +189,7 @@ Stages 1 to 7 made Packstring capable. The first hour and keeping things current
 - **llama-swap.** It has to be installed and upgraded by hand.
 - **Updates.** Packstring never says when a new version exists.
 - **First run.** The first-run card stops after installing Packstring itself.
+- **Finding your way.** Nothing introduces the nine pages.
 - **UI checks.** The pages are only checked by eye.
 
 Start with [#25](https://github.com/Packstring/packstring-llama-swap-gui/issues/25); the first-run guide builds on it, and the UI tests can run alongside.
@@ -201,6 +202,7 @@ Start with [#25](https://github.com/Packstring/packstring-llama-swap-gui/issues/
 | [#28](https://github.com/Packstring/packstring-llama-swap-gui/issues/28) | Opt-in check for new Packstring releases | S | P2 | Done 2026-12-10 |
 | [#29](https://github.com/Packstring/packstring-llama-swap-gui/issues/29) | Windows notifications for crashes and warnings | S | P2 | Planned |
 | [#30](https://github.com/Packstring/packstring-llama-swap-gui/issues/30) | Accessibility pass in both themes | S–M | P2 | Planned; uses [#26](https://github.com/Packstring/packstring-llama-swap-gui/issues/26) |
+| [#31](https://github.com/Packstring/packstring-llama-swap-gui/issues/31) | Guided tour of the app: starts on first visit, restarts from a sidebar button | S | P2 | Planned; complements [#27](https://github.com/Packstring/packstring-llama-swap-gui/issues/27) |
 
 ## Not planned
 
