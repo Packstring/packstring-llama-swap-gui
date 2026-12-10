@@ -89,7 +89,7 @@
       </ul>
     {/if}
     {#if error}<p class="err">{error}</p>{/if}
-    <div class="editor" bind:this={host}></div>
+    <div class="editor" role="region" aria-label="Configuration diff" bind:this={host}></div>
     <div class="buttons">
       {#if saveEnabled}
         <button class="primary" disabled={busy} onclick={() => onDecision(true)}>Save</button>

@@ -30,6 +30,7 @@ jobs:
     runs-on: ${{ (inputs.runner == 'github' || vars.RUNNER != 'self-hosted') && 'windows-latest' || fromJSON('["self-hosted","Windows"]') }}
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      frontend: ${{ steps.diff.outputs.frontend }}
     defaults:
       run:
         shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$ErrorActionPreference = 'Stop'; & '{0}'; exit $LASTEXITCODE"
@@ -46,16 +47,19 @@ jobs:
         run: |
           $base = if ($env:EVENT -eq 'pull_request') { $env:PR_BASE } elseif ($env:EVENT -eq 'push') { $env:PUSH_BEFORE } else { '' }
           $code = 'true'  # build when unsure (manual runs, new branches, odd diffs)
+          $frontend = 'true'  # run frontend checks when the comparison is unavailable
           if ($base -and $base -notmatch '^0+$') {
             $files = @(git diff --name-only $base $env:HEAD_SHA)
             if ($LASTEXITCODE -eq 0) {
               $other = @($files | Where-Object { $_ -notmatch '^docs/' -and $_ -notmatch '\.md$' })
               if ($files.Count -gt 0 -and $other.Count -eq 0) { $code = 'false' }
+              $frontend = if (@($files | Where-Object { $_ -match '^frontend/' }).Count -gt 0) { 'true' } else { 'false' }
             }
           }
           Write-Output "Changed files need a build: $code"
           # AppendAllText writes UTF-8 without a BOM (Add-Content in PowerShell 5.1 adds one).
           [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "code=$code`n")
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "frontend=$frontend`n")
           exit 0
 
   build:
@@ -150,3 +154,49 @@ jobs:
         with:
           name: packstring-agent-linux-amd64
           path: dist/packstring-agent-*
+
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # The demo imports the generated bindings, which are not committed.
+      # GOOS=windows matches the real build; frontend/dist only needs to exist
+      # for the embed directive. CGO_ENABLED=0 builds the CLI without the GTK4
+      # headers its Linux desktop code would need.
+      - name: Generate bindings
+        run: |
+          CGO_ENABLED=0 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          mkdir -p frontend/dist && touch frontend/dist/index.html
+          GOOS=windows wails3 generate bindings -ts -i -clean=true
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run demo browser tests
+        working-directory: frontend
+        run: npm run e2e
+      - name: Upload browser test artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-artifacts
+          path: |
+            frontend/test-results
+            frontend/playwright-report
