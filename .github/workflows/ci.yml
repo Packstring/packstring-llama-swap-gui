@@ -176,10 +176,11 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       # The demo imports the generated bindings, which are not committed.
       # GOOS=windows matches the real build; frontend/dist only needs to exist
-      # for the embed directive.
+      # for the embed directive. CGO_ENABLED=0 builds the CLI without the GTK4
+      # headers its Linux desktop code would need.
       - name: Generate bindings
         run: |
-          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          CGO_ENABLED=0 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
           mkdir -p frontend/dist && touch frontend/dist/index.html
           GOOS=windows wails3 generate bindings -ts -i -clean=true
       - name: Install frontend dependencies
